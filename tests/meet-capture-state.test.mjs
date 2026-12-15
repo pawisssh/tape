@@ -57,46 +57,92 @@ test("icons that aren't a captions toggle read as unknown", () => {
     assert.equal(classifyCaptionsToggleGoogleMeet(null, null), "unknown")
 })
 
-function loadTurnOn(toggleReadings) {
-    const presses = []
-    const sandbox = {
-        console: { log() {}, error() {} },
-        setTimeout: (resolve) => resolve(),
-        dispatchKeyboardShortcut: (key) => presses.push(key),
+const { createCaptionsWatchGoogleMeet, stepCaptionsWatchGoogleMeet } = loadMeetUtils()
+
+// Runs the watch once a second. `read(second, presses)` returns what the page shows then.
+function runWatch(seconds, read, watch = createCaptionsWatchGoogleMeet(true)) {
+    const pressedAt = []
+    const warnings = []
+    for (let second = 0; second <= seconds; second++) {
+        const { press, warning } = stepCaptionsWatchGoogleMeet(watch, {
+            now: 1_000_000 + second * 1000,
+            captionsToggle: "off", isCallVisible: true, isInCall: true, hasRegion: false, hasCaptionArrived: false,
+            ...read(second, pressedAt.length),
+        })
+        if (press) pressedAt.push(second)
+        if (warning !== (warnings.at(-1)?.warning ?? null)) warnings.push({ second, warning })
     }
-    vm.createContext(sandbox)
-    new vm.Script(source, { filename: "google-meet/utils.js" }).runInContext(sandbox)
-    let reads = 0
-    sandbox.readCaptionsToggleGoogleMeet = () => toggleReadings[Math.min(reads++, toggleReadings.length - 1)]
-    return { turnOn: sandbox.turnOnCaptionsGoogleMeet, presses }
+    return { pressedAt, warnings }
 }
 
-test("turning captions on never presses C unless the toggle reads off", async () => {
-    for (const reading of ["on", "unknown"]) {
-        const { turnOn, presses } = loadTurnOn([reading])
-        await turnOn()
-        assert.equal(presses.length, 0, reading)
+test("C is pressed until captions come on, long past the old 10 tries", () => {
+    const { pressedAt } = runWatch(120, (_, presses) => ({ captionsToggle: presses < 30 ? "off" : "on" }))
+    assert.equal(pressedAt.length, 30)
+    assert.ok(pressedAt.every((second, i) => i === 0 || second - pressedAt[i - 1] >= 2), "Meet gets time to update the toggle")
+})
+
+test("captions that flip back off right after coming on are turned on again", () => {
+    const { pressedAt } = runWatch(30, (second) => ({ captionsToggle: second === 1 || second === 2 || second > 5 ? "on" : "off" }))
+    assert.deepEqual(pressedAt, [0, 3, 5])
+})
+
+test("captions the user turns off later stay off, with a warning that capture stopped", () => {
+    const { pressedAt, warnings } = runWatch(60, (second) => ({ captionsToggle: second < 20 ? "on" : "off", hasCaptionArrived: second > 3 }))
+    assert.deepEqual(pressedAt, [])
+    assert.deepEqual(warnings, [{ second: 25, warning: "stopped" }])
+})
+
+test("captions that won't come on are warned about until they do", () => {
+    const { warnings } = runWatch(60, (second) => ({ captionsToggle: second < 40 ? "off" : "on" }))
+    assert.deepEqual(warnings.slice(0, 2), [{ second: 20, warning: "captions-off" }, { second: 40, warning: null }])
+})
+
+test("captions on without any text are warned about after a minute, until text arrives", () => {
+    const { warnings } = runWatch(120, (second) => ({ captionsToggle: "on", hasRegion: true, hasCaptionArrived: second >= 90 }))
+    assert.deepEqual(warnings, [{ second: 60, warning: "no-text" }, { second: 90, warning: null }])
+})
+
+test("an unreadable toggle gets one press, and only with no captions region on the page", () => {
+    const missing = runWatch(120, () => ({ captionsToggle: "unknown" }))
+    assert.deepEqual(missing.pressedAt, [8])
+    assert.deepEqual(missing.warnings, [{ second: 20, warning: "captions-off" }])
+
+    const present = runWatch(120, () => ({ captionsToggle: "unknown", hasRegion: true }))
+    assert.deepEqual(present.pressedAt, [])
+    assert.deepEqual(present.warnings, [{ second: 60, warning: "no-text" }])
+})
+
+test("a long wait in the lobby neither warns nor uses up the tries", () => {
+    const { pressedAt, warnings } = runWatch(150, (second) => second < 120
+        ? { captionsToggle: "unknown", isInCall: false }
+        : { captionsToggle: second < 123 ? "off" : "on" })
+    assert.deepEqual(pressedAt, [120, 122])
+    assert.deepEqual(warnings, [])
+})
+
+test("manual mode, and a call that's over, are left alone", () => {
+    const manual = runWatch(200, () => ({}), createCaptionsWatchGoogleMeet(false))
+    const over = runWatch(200, () => ({ isCallVisible: false }))
+    for (const { pressedAt, warnings } of [manual, over]) {
+        assert.deepEqual(pressedAt, [])
+        assert.deepEqual(warnings, [])
     }
 })
 
-test("turning captions on retries C until the toggle reads on", async () => {
-    const { turnOn, presses } = loadTurnOn(["off", "off", "on"])
-    await turnOn()
-    assert.deepEqual(presses, ["c", "c"])
-})
-
-test("turning captions on gives up after 10 presses, or at once when told to stop", async () => {
-    const stuck = loadTurnOn(["off"])
-    await stuck.turnOn()
-    assert.equal(stuck.presses.length, 10)
-
-    const stopped = loadTurnOn(["off"])
-    await stopped.turnOn(() => true)
-    assert.equal(stopped.presses.length, 0)
-})
-
-test("a second turn-on while one is running doesn't press C again", async () => {
-    const { turnOn, presses } = loadTurnOn(["off"])
-    await Promise.all([turnOn(), turnOn()])
-    assert.equal(presses.length, 10)
+// Chrome never runs animation frames in a hidden tab.
+test("waitForElement finds an element that appears while the tab is hidden", async () => {
+    const common = fs.readFileSync(new URL("../extension/content-scripts/common-utils.js", import.meta.url), "utf8")
+    let polls = 0
+    const button = { textContent: "call_end" }
+    const sandbox = {
+        console,
+        document: { querySelectorAll: () => (++polls > 2 ? [button] : []), querySelector: () => button },
+        requestAnimationFrame: () => 1,
+        cancelAnimationFrame() {},
+        setTimeout: (run) => setImmediate(run),
+        clearTimeout() {},
+    }
+    vm.createContext(sandbox)
+    new vm.Script(common, { filename: "common-utils.js" }).runInContext(sandbox)
+    assert.equal(await sandbox.waitForElement(".google-symbols", "call_end"), button)
 })

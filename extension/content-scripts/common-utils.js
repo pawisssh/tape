@@ -38,6 +38,8 @@ function createContentScriptState(meetingSoftware, platform) {
         isTranscriptDomErrorCaptured: false,
         isCapturing: false,
         hasCaptionArrived: false,
+        captionsWatch: null,
+        captureWarning: null,
         isChatMessagesDomErrorCaptured: false,
         hasMeetingStarted: false,
         hasMeetingEnded: false,
@@ -239,7 +241,25 @@ function recoverLastMeeting() {
 }
 
 /**
- * @description Efficiently waits until the element of the specified selector and textContent appears in the DOM. Polls only on animation frame change
+ * @description Resolves on the next animation frame, or after 500ms. Chrome stops animation
+ * frames in a hidden tab, so waiting on them alone would leave a meeting joined in the
+ * background (or tabbed away from right after joining) undetected until the tab is shown.
+ * @returns {Promise<void>}
+ */
+function nextPoll() {
+    return new Promise((resolve) => {
+        const frame = requestAnimationFrame(done)
+        const timer = setTimeout(done, 500)
+        function done() {
+            cancelAnimationFrame(frame)
+            clearTimeout(timer)
+            resolve()
+        }
+    })
+}
+
+/**
+ * @description Waits until the element of the specified selector and textContent appears in the DOM. Polls on every animation frame, or every 500ms while the tab is hidden
  * @param {string} selector
  * @param {string | string[]} [text] textContent to match exactly; any of them, when an array
  * @param {HTMLIFrameElement | null} iframe
@@ -250,15 +270,13 @@ async function waitForElement(selector, text, iframe = null) {
     const texts = text === undefined ? [] : (Array.isArray(text) ? text : [text])
 
     if (texts.length) {
-        // loops for every animation frame change, until the required element is found
         while (!Array.from(targetDoc.querySelectorAll(selector)).find(element => texts.includes(element.textContent ?? ""))) {
-            await new Promise((resolve) => requestAnimationFrame(resolve))
+            await nextPoll()
         }
     }
     else {
-        // loops for every animation frame change, until the required element is found
         while (!targetDoc.querySelector(selector)) {
-            await new Promise((resolve) => requestAnimationFrame(resolve))
+            await nextPoll()
         }
     }
     return targetDoc.querySelector(selector)

@@ -18,54 +18,28 @@ function initGoogleMeet() {
         // Push fresh state to chrome storage
         overWriteChromeStorage(state, ["meetingSoftware", "meetingStartTimestamp", "meetingTitle", "transcript", "chatMessages", "liveCommentNotes"], false)
 
-        checkExtensionStatus(state).finally(() => {
-            console.log("Extension status " + state.extensionStatusJSON.status)
-
-            // Skip starting capture routines entirely when the user has turned capture off.
-            chrome.storage.sync.get(["operationMode"], function (resultSyncUntyped) {
-                const resultSync = /** @type {ResultSync} */ (resultSyncUntyped)
-                if (resultSync.operationMode === "off") {
-                    console.log("Capture mode is off, not starting capture routines")
-                    return
-                }
-
-                // Enable extension functions only if status is 200
-                if (state.extensionStatusJSON.status === 200) {
-                    googleMeetRoutines(state)
-                }
-                else {
-                    // Show downtime message as extension status is 400
-                    showNotificationGoogleMeet(state.extensionStatusJSON)
+        // The status comes from upstream's server and can tell old TranscripTonic versions to
+        // stop. Tape mentions it but captures anyway, and doesn't wait for it: a slow server or
+        // an upstream version bump must not cost the user a meeting.
+        checkExtensionStatus(state)
+            .then(() => {
+                console.log("Extension status " + state.extensionStatusJSON.status)
+                if (state.extensionStatusJSON.status !== 200) {
+                    showNotificationGoogleMeet({ status: 400, message: "<b>Google Meet captions may have a known problem</b><br/>Tape still tries to capture. Check that the transcript is filling up." })
                 }
             })
-        })
-    })
-}
+            .catch(() => { })
 
-/**
- * @description Auto mode only: turns captions on once, when the CC toggle first shows up
- * off after joining. Never gates capture — the transcript monitor attaches whenever the
- * captions region appears, however captions got turned on. Skipped once captions have
- * been captured, so captions the user turns off later stay off.
- * @param {ContentScriptState} state
- */
-function autoEnableCaptionsGoogleMeet(state) {
-    // When user is waiting in meeting lobby for someone to let them in, the call end icon is visible, but the captions icon is still not visible.
-    // CRITICAL DOM DEPENDENCY
-    waitForElement(SELECTORS_GOOGLE_MEET.GOOGLE_SYMBOLS, SELECTORS_GOOGLE_MEET.TEXT_CAPTIONS_ALL).then(() => {
-        // Shows which toggle this Meet build renders and whether its state is readable
-        const toggle = findCaptionsToggleGoogleMeet()
-        console.log(`Captions toggle found: ${toggle?.iconText}, aria-pressed=${toggle?.ariaPressed}, reads ${readCaptionsToggleGoogleMeet()}`)
+        // Skip starting capture routines entirely when the user has turned capture off.
         chrome.storage.sync.get(["operationMode"], function (resultSyncUntyped) {
             const resultSync = /** @type {ResultSync} */ (resultSyncUntyped)
-            if (resultSync.operationMode === "manual") {
-                console.log("Manual mode selected, leaving captions off")
+            if (resultSync.operationMode === "off") {
+                console.log("Capture mode is off, not starting capture routines")
+                return
             }
-            else {
-                // Stop retrying once captions are flowing, so captions the user turns off
-                // during the retry window stay off.
-                turnOnCaptionsGoogleMeet(() => state.isCapturing || state.hasCaptionArrived || state.hasMeetingEnded)
-            }
+            // Manual mode leaves captions alone until the user presses Start capture
+            state.captionsWatch = createCaptionsWatchGoogleMeet(resultSync.operationMode !== "manual")
+            googleMeetRoutines(state)
         })
     })
 }
@@ -88,21 +62,26 @@ function syncCaptureStateGoogleMeet(state) {
 }
 
 /**
- * @description FAB "Start capture" press: turns captions on if they're off. The
- * transcript monitor attaches on its next tick, and syncCaptureStateGoogleMeet() flips
- * the FAB once it has.
+ * @description FAB "Start capture" press: restarts the captions watch, which turns captions
+ * on if they're off and warns if that doesn't work. The transcript monitor attaches on its
+ * next tick, and syncCaptureStateGoogleMeet() flips the FAB once it has.
  * @param {ContentScriptState} state
  */
 function startCaptureGoogleMeet(state) {
     if (state.isCapturing) return
     const captionsToggle = readCaptionsToggleGoogleMeet()
     console.log(`Start capture pressed, captions ${captionsToggle}`)
-    if (captionsToggle === "off") {
-        turnOnCaptionsGoogleMeet(() => state.hasMeetingEnded)
-    }
-    else if (captionsToggle === "unknown") {
+    const watch = createCaptionsWatchGoogleMeet(true)
+    watch.lastPressAt = state.captionsWatch?.lastPressAt ?? -Infinity
+    // Captions from before the press don't show that they're on now
+    state.hasCaptionArrived = false
+    if (captionsToggle === "unknown") {
+        // Asked to press C, the user may do so just before a blind press would undo it
+        watch.hasPressedBlind = true
         showNotificationGoogleMeet({ status: 200, message: "<b>Turn on captions to start capture</b><br/>Press C, or use the captions button in Meet's toolbar" })
     }
+    state.captionsWatch = watch
+    watchCaptionsGoogleMeet(state)
 }
 
 /**
@@ -139,7 +118,11 @@ function googleMeetRoutines(state) {
         // The monitor polls for the captions region from the moment the user joins, so
         // captions turned on at any point — by Tape, the FAB or the user — get captured.
         startTranscriptMonitor(state)
-        autoEnableCaptionsGoogleMeet(state)
+        waitForElement(SELECTORS_GOOGLE_MEET.GOOGLE_SYMBOLS, SELECTORS_GOOGLE_MEET.TEXT_CAPTIONS_ALL).then(() => {
+            // Shows which toggle this Meet build renders and whether its state is readable
+            const toggle = findCaptionsToggleGoogleMeet()
+            console.log(`Captions toggle found: ${toggle?.iconText}, aria-pressed=${toggle?.ariaPressed}, reads ${readCaptionsToggleGoogleMeet()}`)
+        })
         syncCaptureStateGoogleMeet(state)
         const captureStateInterval = setInterval(() => {
             if (state.hasMeetingEnded) {
@@ -147,6 +130,7 @@ function googleMeetRoutines(state) {
                 return
             }
             syncCaptureStateGoogleMeet(state)
+            watchCaptionsGoogleMeet(state)
         }, 1000)
 
         // REGISTER CHAT MESSAGES LISTENER
@@ -192,6 +176,7 @@ function googleMeetRoutines(state) {
             selectElements(SELECTORS_GOOGLE_MEET.GOOGLE_SYMBOLS, SELECTORS_GOOGLE_MEET.TEXT_CALL_END)[0].parentElement.parentElement.addEventListener("click", () => {
                 // To suppress further errors
                 state.hasMeetingEnded = true
+                setCaptureWarningGoogleMeet(state, null)
 
                 if (state.transcriptObserver) {
                     state.transcriptObserver.disconnect()

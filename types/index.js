@@ -158,7 +158,9 @@
  * @property { MutationObserver | null} chatMessagesObserver
  * @property {boolean} isTranscriptDomErrorCaptured
  * @property {boolean} isCapturing Meet only — whether captions are on and being captured right now, mirrored by the FAB's recording look
- * @property {boolean} hasCaptionArrived Meet only — whether any caption has been captured this meeting
+ * @property {boolean} hasCaptionArrived Meet only — whether any caption has been captured this meeting, or since Start capture was last pressed
+ * @property {CaptionsWatch | null} captionsWatch Meet only — memory of the captions watch, null until capture routines start
+ * @property {CaptureWarning | null} captureWarning Meet only — capture warning showing right now
  * @property {boolean} isChatMessagesDomErrorCaptured
  * @property {boolean} hasMeetingStarted
  * @property {boolean} hasMeetingEnded
@@ -166,8 +168,32 @@
  * @property {HTMLIFrameElement | null} [zoomIframe] Zoom only — stashed once found, so a manual capture retry can re-target the transcript container without re-deriving the iframe chain
  */
 /**
+ * @typedef {"captions-off" | "no-text" | "stopped"} CaptureWarning Meet only — why captions aren't reaching Tape: they never came on, they're on but no text has arrived, or they were turned off again
+ */
+/**
+ * @typedef {Object} CaptionsWatch Meet only — what stepCaptionsWatchGoogleMeet() remembers between checks. Times are epoch ms
+ * @property {boolean} isWanted whether Tape should turn captions on
+ * @property {boolean} isSettled captions have really come on, so from here on the toggle is the user's
+ * @property {boolean} hasPressedBlind the one press allowed while the toggle can't be read has been used
+ * @property {number} lastPressAt
+ * @property {number | null} callSince since when the end-call button shows, which includes the lobby
+ * @property {number | null} inCallSince since when the user is known to be past the lobby
+ * @property {"on" | "off" | "unknown"} toggle
+ * @property {number} toggleSince since when the toggle has read the same
+ */
+/**
+ * @typedef {Object} CaptionsSignals Meet only — what one check of the captions watch reads off the page
+ * @property {number} now
+ * @property {"on" | "off" | "unknown"} captionsToggle
+ * @property {boolean} isCallVisible
+ * @property {boolean} isInCall
+ * @property {boolean} hasRegion
+ * @property {boolean} hasCaptionArrived
+ */
+/**
  * @typedef {Object} ExtensionMessage Message sent by the calling script
- * @property {"new_meeting_started" | "meeting_ended" | "download_transcript_at_index" | "post_webhook_at_index" | "recover_last_meeting" | "get_platform_enablement_status" | "get_platform_permission_status" | "enable_platform" | "disable_platform" | "open_popup" | "open_side_panel" | "broadcast_live_buffer" | "live_assist" | "live_assist_preview" | "get_live_snapshot"} type type of message
+ * @property {"new_meeting_started" | "meeting_ended" | "download_transcript_at_index" | "post_webhook_at_index" | "recover_last_meeting" | "get_platform_enablement_status" | "get_platform_permission_status" | "enable_platform" | "disable_platform" | "open_popup" | "open_side_panel" | "broadcast_live_buffer" | "live_assist" | "live_assist_preview" | "get_live_snapshot" | "set_capture_warning"} type type of message
+ * @property {string | null} [warning] capture warning to show on the toolbar icon, null to clear it
  * @property {"rewind" | "recap"} [mode] live assistance action
  * @property {RecoveryContext} [recoveryContext] where "recover_last_meeting" was sent from; defaults to "meetings-page"
  * @property {number} [index] index of the meeting to process

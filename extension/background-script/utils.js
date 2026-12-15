@@ -134,6 +134,31 @@ export function applyDeferredUpdateIfIdle() {
     })
 }
 
+const CAPTURE_WARNING_ID = "tape-capture-warning"
+
+/**
+ * Shows a capture warning outside the meeting tab, for a user who is looking at another one:
+ * a badge on the toolbar icon, and a notification when that optional permission is granted.
+ * @param {string | null} warning null clears it
+ */
+export function showCaptureWarning(warning) {
+    chrome.action.setBadgeBackgroundColor({ color: "#f34f16" })
+    chrome.action.setBadgeText({ text: warning ? "!" : "" })
+    chrome.action.setTitle({ title: warning || "Tape" })
+    // Undefined without the permission
+    if (!chrome.notifications) return
+    if (warning) {
+        chrome.notifications.create(CAPTURE_WARNING_ID, {
+            type: "basic",
+            iconUrl: chrome.runtime.getURL("extension/icon.png"),
+            title: "Check your captions",
+            message: warning,
+        }, () => void chrome.runtime.lastError)
+    } else {
+        chrome.notifications.clear(CAPTURE_WARNING_ID, () => void chrome.runtime.lastError)
+    }
+}
+
 /**
  * Opens the extension popup programmatically.
  */

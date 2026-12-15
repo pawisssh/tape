@@ -17,7 +17,8 @@ import {
     applyDeferredUpdateIfIdle,
     openExtensionPopup,
     checkAndCreateAlarm,
-    openSidePanel
+    openSidePanel,
+    showCaptureWarning
 } from "./utils.js"
 
 const meetingLifecycle = createMeetingLifecycle({ afterFinalize: exportFinalizedMeeting })
@@ -55,10 +56,16 @@ chrome.runtime.onMessage.addListener(function (messageUnTyped, sender, sendRespo
     }
 
     if (message.type === "meeting_ended") {
+        showCaptureWarning(null)
         meetingLifecycle.meetingEnded({ via: "message" }).then((result) => {
             sendResponse(toExtensionResponse(result))
             applyDeferredUpdateIfIdle()
         })
+    }
+
+    if (message.type === "set_capture_warning") {
+        showCaptureWarning(message.warning || null)
+        sendResponse({ success: true })
     }
 
     if (message.type === "download_transcript_at_index") {
@@ -264,7 +271,8 @@ chrome.runtime.onMessage.addListener(function (messageUnTyped, sender, sendRespo
 
 // Finalize the live meeting if its meeting tab is closed
 chrome.tabs.onRemoved.addListener(function (tabId) {
-    meetingLifecycle.meetingEnded({ via: "tab-closed", tabId }).then(() => {
+    meetingLifecycle.meetingEnded({ via: "tab-closed", tabId }).then((result) => {
+        if (result.outcome !== "skipped" || result.reason !== "not-meeting-tab") showCaptureWarning(null)
         applyDeferredUpdateIfIdle()
     })
 })

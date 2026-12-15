@@ -168,6 +168,16 @@
  * @property {HTMLIFrameElement | null} [zoomIframe] Zoom only — stashed once found, so a manual capture retry can re-target the transcript container without re-deriving the iframe chain
  */
 /**
+ * @typedef {"saved" | "none" | "unavailable" | "skipped"} LiveFileOutcome what came of updating the live file: "none" means no save folder is picked, "unavailable" that it can't be written right now, "skipped" that there's nothing to write
+ */
+/**
+ * @typedef {Object} LiveFile where the live meeting's transcript is being written, kept in IndexedDB (see extension/background-script/live-transcript.js)
+ * @property {string} meetingStartTimestamp meeting the file belongs to
+ * @property {any} file FileSystemFileHandle
+ * @property {number} blockCount finished transcript blocks already in the file
+ * @property {string} pending the still-being-spoken block as last written to the file, "" if none
+ */
+/**
  * @typedef {"captions-off" | "no-text" | "stopped"} CaptureWarning Meet only — why captions aren't reaching Tape: they never came on, they're on but no text has arrived, or they were turned off again
  */
 /**
@@ -192,7 +202,7 @@
  */
 /**
  * @typedef {Object} ExtensionMessage Message sent by the calling script
- * @property {"new_meeting_started" | "meeting_ended" | "download_transcript_at_index" | "post_webhook_at_index" | "recover_last_meeting" | "get_platform_enablement_status" | "get_platform_permission_status" | "enable_platform" | "disable_platform" | "open_popup" | "open_side_panel" | "broadcast_live_buffer" | "live_assist" | "live_assist_preview" | "get_live_snapshot" | "set_capture_warning"} type type of message
+ * @property {"new_meeting_started" | "meeting_ended" | "download_transcript_at_index" | "post_webhook_at_index" | "recover_last_meeting" | "get_platform_enablement_status" | "get_platform_permission_status" | "enable_platform" | "disable_platform" | "open_popup" | "open_side_panel" | "broadcast_live_buffer" | "live_assist" | "live_assist_preview" | "get_live_snapshot" | "set_capture_warning" | "save_live_transcript"} type type of message
  * @property {string | null} [warning] capture warning to show on the toolbar icon, null to clear it
  * @property {"rewind" | "recap"} [mode] live assistance action
  * @property {RecoveryContext} [recoveryContext] where "recover_last_meeting" was sent from; defaults to "meetings-page"
@@ -242,6 +252,7 @@
  * @property {MeetingTitle} meetingTitle
  * @property {MeetingStartTimestamp} meetingStartTimestamp
  * @property {Transcript} transcript
+ * @property {TranscriptBlock | null | undefined} pendingTranscriptBlock Meet only — the block still being spoken, refreshed every few seconds and not yet in `transcript`
  * @property {ChatMessages} chatMessages
  * @property {CommentNoteEntry[] | undefined} liveCommentNotes quick notes typed via the floating widget's note panel during the current meeting, dumped by content script
  * @property {IsDeferredUpdatedAvailable | undefined} isDeferredUpdatedAvailable

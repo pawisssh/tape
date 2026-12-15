@@ -133,6 +133,16 @@ function googleMeetRoutines(state) {
             watchCaptionsGoogleMeet(state)
         }, 1000)
 
+        // Keep the transcript readable during the meeting
+        const liveSave = { problem: null, isReported: false }
+        const liveSaveInterval = setInterval(() => {
+            if (state.hasMeetingEnded) {
+                clearInterval(liveSaveInterval)
+                return
+            }
+            saveLiveTranscriptGoogleMeet(state, liveSave)
+        }, 5000)
+
         // REGISTER CHAT MESSAGES LISTENER
         // Wait for chat icon to be visible. When user is waiting in meeting lobbing for someone to let them in, the call end icon is visible, but the chat icon is still not visible.
         waitForElement(SELECTORS_GOOGLE_MEET.GOOGLE_SYMBOLS, SELECTORS_GOOGLE_MEET.TEXT_CHAT)

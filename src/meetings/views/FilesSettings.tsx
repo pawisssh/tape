@@ -102,7 +102,8 @@ export default function FilesSettings() {
                 ) : null}
             </div>
             <p className="mt-2 text-xs text-meetings-ink-muted">
-                Applies to .md transcript downloads. Choose "Allow on every visit" if Chrome asks, so saving keeps working after a
+                Applies to .md transcript downloads. In a folder you choose, the file is also updated every few seconds during
+                Google Meet calls. Choose "Allow on every visit" if Chrome asks, so saving keeps working after a
                 restart. Obsidian notes go to the vault folder set in Integrations.
             </p>
 

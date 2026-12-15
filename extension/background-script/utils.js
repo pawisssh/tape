@@ -118,6 +118,15 @@ export function getChatMessagesString(chatMessages) {
 }
 
 /**
+ * The chat messages as the closing section of a transcript file, "" if there are none
+ * @param {ChatMessage[] | undefined} chatMessages
+ */
+export function getChatSection(chatMessages) {
+    if (!chatMessages?.length) return ""
+    return `\n\n---------------\nCHAT MESSAGES\n---------------\n\n${getChatMessagesString(chatMessages)}`
+}
+
+/**
  * Applies an extension update deferred by onUpdateAvailable, once no live meeting is being
  * captured or finalized (the Meeting lifecycle module clears meetingTabId when it's done).
  */

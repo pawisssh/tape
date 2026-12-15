@@ -16,6 +16,7 @@ const LIVE_MEETING_KEYS = [
     "meetingTitle",
     "meetingStartTimestamp",
     "transcript",
+    "pendingTranscriptBlock",
     "chatMessages",
     "liveCommentNotes",
 ]
@@ -61,6 +62,16 @@ function isFinalized(live) {
 }
 
 /**
+ * The transcript including the block still being spoken. The platform's end-call button moves
+ * that block into `transcript`, but a closed or crashed meeting tab leaves it behind.
+ * @param {ResultLocal} live
+ * @returns {TranscriptBlock[]}
+ */
+function getLiveTranscript(live) {
+    return [...(live.transcript || []), ...(live.pendingTranscriptBlock ? [live.pendingTranscriptBlock] : [])]
+}
+
+/**
  * Builds the saved Meeting from the live meeting's storage keys. Runs the user's Dictionary
  * over the transcript first — the single choke point every downstream consumer (storage,
  * webhook/download, LLM prompt, Obsidian markdown) reads from afterward.
@@ -76,7 +87,7 @@ async function buildMeeting(live) {
         meetingTitle: live.meetingTitle,
         meetingStartTimestamp: live.meetingStartTimestamp,
         meetingEndTimestamp: new Date().toISOString(),
-        transcript: applyDictionaryReplacements(live.transcript || [], words),
+        transcript: applyDictionaryReplacements(getLiveTranscript(live), words),
         chatMessages: live.chatMessages || [],
         webhookPostStatus: "new"
     }
@@ -130,7 +141,7 @@ export function createMeetingLifecycle({ afterFinalize }) {
                 await setLocal({ [FINALIZED_MARKER_KEY]: live.meetingStartTimestamp })
                 return skipped("already-finalized")
             }
-            const hasContent = (live.transcript?.length > 0) || (live.chatMessages?.length > 0) || (live.liveCommentNotes?.length > 0)
+            const hasContent = (getLiveTranscript(live).length > 0) || (live.chatMessages?.length > 0) || (live.liveCommentNotes?.length > 0)
             if (!hasContent) {
                 // Nothing to save, but still finalized: recovery must not keep retrying it.
                 await setLocal({ [FINALIZED_MARKER_KEY]: live.meetingStartTimestamp })

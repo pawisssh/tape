@@ -1,9 +1,10 @@
 import { downloadTranscript, postTranscriptToWebhook } from './exporters.js'
+import { finishLiveTranscript } from './live-transcript.js'
 import { getObsidianSettings, updateMeetingById, getMeetingId } from '../obsidian/store.js'
 
 /**
  * The production after-finalize effect handed to createMeetingLifecycle() (meetings.js):
- * downloads the just-finalized Meeting and posts it to the webhook if those are enabled,
+ * completes the just-finalized Meeting's live file (or downloads the transcript) and posts it to the webhook if those are enabled,
  * then — only once both succeed — fires off the Obsidian handoff. Runs after the Meeting is
  * already saved and marked finalized, so a failure here never causes it to be finalized
  * again; the user retries from the Meetings page instead.
@@ -34,7 +35,7 @@ export function exportFinalizedMeeting(meeting) {
                 /** @type {Promise<any>[]} */
                 const promises = []
                 if (resultSync.autoDownloadFileAfterMeeting) {
-                    promises.push(downloadTranscript(index))
+                    promises.push(finishLiveTranscript(meeting).then((isComplete) => isComplete ? undefined : downloadTranscript(index)))
                 }
                 if (resultSync.autoPostWebhookAfterMeeting && resultSync.webhookUrl) {
                     promises.push(postTranscriptToWebhook(index))

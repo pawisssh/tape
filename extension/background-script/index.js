@@ -2,6 +2,7 @@ import { runLiveAssist, getLiveAssistPreview } from "./live-assist.js"
 import { ALARM_NAME } from "./config.js"
 import { createMeetingLifecycle } from "./meetings.js"
 import { exportFinalizedMeeting } from "./after-finalize.js"
+import { saveLiveTranscript } from "./live-transcript.js"
 import { downloadTranscript, postTranscriptToWebhook } from "./exporters.js"
 import {
     getPermissionStatus,
@@ -12,6 +13,7 @@ import {
     reRegisterContentScripts,
     registerZoomRedirect,
     deregisterZoomRedirect,
+    ensureMeetContentScript,
 } from "./platforms.js"
 import {
     applyDeferredUpdateIfIdle,
@@ -61,6 +63,10 @@ chrome.runtime.onMessage.addListener(function (messageUnTyped, sender, sendRespo
             sendResponse(toExtensionResponse(result))
             applyDeferredUpdateIfIdle()
         })
+    }
+
+    if (message.type === "save_live_transcript") {
+        saveLiveTranscript(sender.tab?.id).then((outcome) => sendResponse({ success: true, message: outcome }))
     }
 
     if (message.type === "set_capture_warning") {
@@ -275,6 +281,13 @@ chrome.tabs.onRemoved.addListener(function (tabId) {
         if (result.outcome !== "skipped" || result.reason !== "not-meeting-tab") showCaptureWarning(null)
         applyDeferredUpdateIfIdle()
     })
+})
+
+// Registered content scripts have run by the time a loading tab is "complete". A URL change
+// in a tab that isn't loading is navigation within the page, which runs none.
+chrome.tabs.onUpdated.addListener((tabId, changeInfo, tab) => {
+    if (tab.status !== "complete" || (!changeInfo.url && changeInfo.status !== "complete")) return
+    ensureMeetContentScript(tabId, tab.url).catch((error) => console.error("Could not check the Meet tab:", error))
 })
 
 // Listen for extension updates

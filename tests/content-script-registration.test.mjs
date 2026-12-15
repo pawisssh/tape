@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { registerContentScript } from '../extension/background-script/platforms.js'
+import { registerContentScript, ensureMeetContentScript } from '../extension/background-script/platforms.js'
 import { PLATFORM_CONFIGS } from '../extension/background-script/config.js'
 
 test('an existing registration receives the new live-panel script after extension update', async () => {
@@ -20,5 +20,30 @@ test('an existing registration receives the new live-panel script after extensio
         assert.ok(updated.js.includes('content-scripts/live-panel.js'))
     } finally {
         delete globalThis.chrome
+    }
+})
+
+test('a Meet call opened without a page load gets the content scripts once', async () => {
+    const config = PLATFORM_CONFIGS.google_meet
+    const injected = []
+    let registered = [{ id: config.id }]
+    globalThis.chrome = {
+        scripting: {
+            getRegisteredContentScripts: async () => registered,
+            executeScript: async ({ func, files }) => files ? void injected.push(files) : [{ result: func() }],
+        },
+    }
+    try {
+        await ensureMeetContentScript(1, 'https://meet.google.com/landing')
+        registered = []
+        await ensureMeetContentScript(1, 'https://meet.google.com/abc-defg-hij')
+        assert.deepEqual(injected, [], 'not on the home page, nor with Google Meet turned off')
+
+        registered = [{ id: config.id }]
+        await Promise.all([1, 2].map(() => ensureMeetContentScript(1, 'https://meet.google.com/abc-defg-hij?authuser=0')))
+        assert.deepEqual(injected, [config.js])
+    } finally {
+        delete globalThis.chrome
+        delete globalThis.isTapeInjecting
     }
 })

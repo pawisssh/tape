@@ -315,6 +315,37 @@ function setCaptureWarningGoogleMeet(state, warning) {
 }
 
 /**
+ * @description Stores the block still being spoken, so a closed tab doesn't lose it, then has
+ * the background script update the live file. Tells the user once if the file can't be
+ * written; the second failure in a row counts, since one can be another app holding the file.
+ * @param {ContentScriptState} state
+ * @param {{ problem: string | null, isReported: boolean }} liveSave kept between calls
+ */
+function saveLiveTranscriptGoogleMeet(state, liveSave) {
+    const pendingTranscriptBlock = getPendingTranscriptBlock(state)
+    if (!state.transcript.length && !pendingTranscriptBlock) return
+    chrome.storage.local.set({ pendingTranscriptBlock }, () => {
+        /** @type {ExtensionMessage} */
+        const message = { type: "save_live_transcript" }
+        chrome.runtime.sendMessage(message, (responseUntyped) => {
+            if (chrome.runtime.lastError) return
+            const outcome = /** @type {ExtensionResponse} */ (responseUntyped)?.message
+            const problem = outcome === "none" || outcome === "unavailable" ? outcome : null
+            if (problem && problem === liveSave.problem && !liveSave.isReported) {
+                liveSave.isReported = true
+                showNotificationGoogleMeet({
+                    status: 400,
+                    message: problem === "none"
+                        ? "<b>The transcript file will be saved when the meeting ends</b><br/>To read it during meetings, choose a folder in Tape's Settings → Files"
+                        : "<b>Tape can't write to your chosen folder</b><br/>Allow access again in Tape's Settings → Files. The transcript will still be saved when the meeting ends",
+                })
+            }
+            liveSave.problem = problem
+        })
+    })
+}
+
+/**
  * @description Whether Tape is capturing Meet captions right now: the transcript observer
  * is attached to a live captions region and captions are on. When the CC toggle can't be
  * read, a caption having arrived through the observer stands in for "captions on".

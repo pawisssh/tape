@@ -103,6 +103,21 @@ function trackLiveCaption(state, now = Date.now()) {
     liveRewindBuffers.set(state, buffer)
 }
 
+/**
+ * @description The block still being spoken, as it would be added to the transcript.
+ * @param {ContentScriptState} state
+ * @returns {TranscriptBlock | null}
+ */
+function getPendingTranscriptBlock(state) {
+    const block = state.stateTranscriptBlock
+    if (!block.personName || !block.transcriptTextBuffer.trim()) return null
+    return {
+        personName: block.personName === "You" ? state.userName : block.personName,
+        timestamp: block.timestamp,
+        transcriptText: block.transcriptTextBuffer,
+    }
+}
+
 /** @param {ContentScriptState} state @param {"rewind" | "recap"} mode @param {number} [now] */
 function getLiveSnapshot(state, mode, now = Date.now()) {
     trackLiveCaption(state, now)
@@ -195,7 +210,11 @@ function overWriteChromeStorage(state, keys, sendDownloadMessage) {
     if (keys.includes("meetingSoftware")) objectToSave.meetingSoftware = state.meetingSoftware
     if (keys.includes("meetingTitle")) objectToSave.meetingTitle = state.meetingTitle
     if (keys.includes("meetingStartTimestamp")) objectToSave.meetingStartTimestamp = state.meetingStartTimestamp
-    if (keys.includes("transcript")) objectToSave.transcript = state.transcript
+    if (keys.includes("transcript")) {
+        objectToSave.transcript = state.transcript
+        // Either just added to the transcript, or left from an earlier meeting
+        objectToSave.pendingTranscriptBlock = null
+    }
     if (keys.includes("chatMessages")) objectToSave.chatMessages = state.chatMessages
     if (keys.includes("liveCommentNotes")) objectToSave.liveCommentNotes = state.liveCommentNotes
 

@@ -58,7 +58,6 @@ chrome.runtime.onMessage.addListener(function (messageUnTyped, sender, sendRespo
     }
 
     if (message.type === "meeting_ended") {
-        showCaptureWarning(null)
         meetingLifecycle.meetingEnded({ via: "message" }).then((result) => {
             sendResponse(toExtensionResponse(result))
             applyDeferredUpdateIfIdle()
@@ -70,7 +69,7 @@ chrome.runtime.onMessage.addListener(function (messageUnTyped, sender, sendRespo
     }
 
     if (message.type === "set_capture_warning") {
-        showCaptureWarning(message.warning || null)
+        showCaptureWarning(message.warning || null, sender.tab?.id)
         sendResponse({ success: true })
     }
 
@@ -277,8 +276,8 @@ chrome.runtime.onMessage.addListener(function (messageUnTyped, sender, sendRespo
 
 // Finalize the live meeting if its meeting tab is closed
 chrome.tabs.onRemoved.addListener(function (tabId) {
-    meetingLifecycle.meetingEnded({ via: "tab-closed", tabId }).then((result) => {
-        if (result.outcome !== "skipped" || result.reason !== "not-meeting-tab") showCaptureWarning(null)
+    showCaptureWarning(null, tabId)
+    meetingLifecycle.meetingEnded({ via: "tab-closed", tabId }).then(() => {
         applyDeferredUpdateIfIdle()
     })
 })

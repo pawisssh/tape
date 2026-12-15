@@ -164,6 +164,8 @@ const CAPTIONS_SETTLE_MS = 5000
 const CAPTIONS_BLIND_PRESS_MS = 8000
 const CAPTIONS_OFF_WARNING_MS = 20000
 const CAPTIONS_NO_TEXT_WARNING_MS = 60000
+// The end-call button must be gone this long before the user counts as out of the call.
+const CALL_GONE_MS = 5000
 // call_end also shows in the lobby. Without any sign of being admitted, wait much longer.
 const CAPTIONS_UNSURE_WARNING_MS = 180000
 
@@ -178,6 +180,7 @@ function createCaptionsWatchGoogleMeet(isWanted) {
         isSettled: false,
         hasPressedBlind: false,
         lastPressAt: -Infinity,
+        goneSince: null,
         callSince: null,
         inCallSince: null,
         toggle: "unknown",
@@ -196,16 +199,19 @@ function createCaptionsWatchGoogleMeet(isWanted) {
  * nothing is being captured then, so a single press has nothing to lose.
  * @param {CaptionsWatch} watch updated in place
  * @param {CaptionsSignals} signals
- * @returns {{ press: boolean, warning: CaptureWarning | null }}
+ * @returns {{ press: boolean, warning: CaptureWarning | null, hasLeft?: boolean }} hasLeft: the
+ * user is out of the call, so if they come back the watch must start afresh
  */
 function stepCaptionsWatchGoogleMeet(watch, { now, captionsToggle, isCallVisible, isInCall, hasRegion, hasCaptionArrived }) {
     if (!watch.isWanted) return { press: false, warning: null }
     // Left, removed from the call, or the host ended it
     if (!isCallVisible) {
+        watch.goneSince ??= now
         watch.callSince = null
         watch.inCallSince = null
-        return { press: false, warning: null }
+        return { press: false, warning: null, hasLeft: now - watch.goneSince >= CALL_GONE_MS }
     }
+    watch.goneSince = null
     watch.callSince ??= now
     if (isInCall) watch.inCallSince ??= now
     if (captionsToggle !== watch.toggle) {
@@ -254,7 +260,7 @@ function hasIconGoogleMeet(iconText) {
  */
 function watchCaptionsGoogleMeet(state) {
     if (!state.captionsWatch || state.hasMeetingEnded) return
-    const { press, warning } = stepCaptionsWatchGoogleMeet(state.captionsWatch, {
+    const { press, warning, hasLeft } = stepCaptionsWatchGoogleMeet(state.captionsWatch, {
         now: Date.now(),
         captionsToggle: readCaptionsToggleGoogleMeet(),
         // CRITICAL DOM DEPENDENCY
@@ -264,6 +270,11 @@ function watchCaptionsGoogleMeet(state) {
         hasRegion: !!document.querySelector(SELECTORS_GOOGLE_MEET.TRANSCRIPT_REGION),
         hasCaptionArrived: state.hasCaptionArrived,
     })
+    if (hasLeft) {
+        // Meet starts with captions off again if the user comes back
+        state.captionsWatch = createCaptionsWatchGoogleMeet(state.captionsWatch.isWanted)
+        state.hasCaptionArrived = false
+    }
     if (press) {
         console.log("Captions are off, pressing C")
         dispatchKeyboardShortcut("c", "KeyC", { bubbles: true })

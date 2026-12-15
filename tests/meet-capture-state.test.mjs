@@ -120,6 +120,15 @@ test("a long wait in the lobby neither warns nor uses up the tries", () => {
     assert.deepEqual(warnings, [])
 })
 
+test("only a call gone for 5 seconds counts as left", () => {
+    const watch = createCaptionsWatchGoogleMeet(true)
+    const step = (second, isCallVisible) => stepCaptionsWatchGoogleMeet(watch, {
+        now: second * 1000, captionsToggle: "on", isCallVisible, isInCall: isCallVisible, hasRegion: true, hasCaptionArrived: true,
+    }).hasLeft ?? false
+    assert.deepEqual([step(0, true), step(1, false), step(4, false), step(5, true), step(6, false), step(10, false), step(11, false)],
+        [false, false, false, false, false, false, true])
+})
+
 test("manual mode, and a call that's over, are left alone", () => {
     const manual = runWatch(200, () => ({}), createCaptionsWatchGoogleMeet(false))
     const over = runWatch(200, () => ({ isCallVisible: false }))

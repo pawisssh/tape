@@ -26,8 +26,8 @@ function enqueue(task) {
 }
 
 /**
- * Adds to the transcript in `text` without touching the rest, so notes the user types into
- * the file during the meeting survive. Only the block still being spoken is replaced, since
+ * Adds to the transcript in `text` without touching the rest, so notes the user typed into
+ * the file are kept. Best effort: an editor saving during an update can still lose them. Only the block still being spoken is replaced, since
  * Meet keeps correcting it.
  * @param {string} text the file as it is now
  * @param {string} pending the still-being-spoken block as last written, "" if none

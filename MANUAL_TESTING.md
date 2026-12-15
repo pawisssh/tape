@@ -456,14 +456,15 @@ Reload the built extension, then on Google Meet:
 9. Auto mode, join and switch to another tab right away: captions still come on and get captured. Same with Meet's window fully covered by another one.
 10. Auto mode, narrow window from the start, so the captions button is under More options: captions come on about 8 seconds after joining, and stay on.
 11. Auto mode, join alone and stay silent for a minute: the "no caption text yet" warning shows and goes away when you speak.
-12. Open `meet.google.com`, then start or open a call from there without reloading: the float bar shows up and capture starts. Then leave, press Rejoin, and check the float bar comes back. If it doesn't, the rejoined call isn't captured until the page is reloaded.
+12. Open `meet.google.com`, then start or open a call from there without reloading: the float bar shows up and capture starts. Then leave and press Rejoin: the float bar comes back, captions turn on, and the rejoined call is saved as its own Meeting.
+13. As host, click the end-call button and dismiss the menu instead of leaving: about 10 seconds later the float bar comes back and the rest of the call is captured as a new Meeting.
 
 ## Live transcript file
 
 With a folder chosen in Settings → Files (and "Allow on every visit" picked when Chrome asks):
 
 1. In a Meet call, open the `.md` file in the folder while talking: it's updated about every 5 seconds, including the sentence still being spoken by someone who talks without a break.
-2. Type a note into the file during the call: it's still there after the next updates and after the meeting ends.
+2. Type a note into the file during the call: it's normally still there after the next updates and after the meeting ends. This is best effort: an editor saving at the same moment as Tape can lose one side's change.
 3. End the call: the same file gets the last words and the chat messages, with no second "(2)" file.
 4. Close the Meet tab mid-sentence instead of leaving: the file and the saved Meeting have the last sentence.
 5. Close every other Tape page, restart Chrome, and join a call: the file still appears. If not, a banner says Tape can't write to the folder, and the transcript goes to Downloads/Tape at the end.

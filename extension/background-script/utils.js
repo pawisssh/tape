@@ -148,9 +148,15 @@ const CAPTURE_WARNING_ID = "tape-capture-warning"
 /**
  * Shows a capture warning outside the meeting tab, for a user who is looking at another one:
  * a badge on the toolbar icon, and a notification when that optional permission is granted.
- * @param {string | null} warning null clears it
+ * @param {string | null} warning null clears it, unless another tab's warning is showing
+ * @param {number | undefined} tabId the meeting tab it's about
  */
-export function showCaptureWarning(warning) {
+export async function showCaptureWarning(warning, tabId) {
+    if (!warning) {
+        const { captureWarningTabId } = await chrome.storage.session.get(["captureWarningTabId"])
+        if (captureWarningTabId !== tabId) return
+    }
+    await chrome.storage.session.set({ captureWarningTabId: warning ? tabId : null })
     chrome.action.setBadgeBackgroundColor({ color: "#f34f16" })
     chrome.action.setBadgeText({ text: warning ? "!" : "" })
     chrome.action.setTitle({ title: warning || "Tape" })

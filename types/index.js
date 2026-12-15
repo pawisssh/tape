@@ -158,7 +158,7 @@
  * @property { MutationObserver | null} chatMessagesObserver
  * @property {boolean} isTranscriptDomErrorCaptured
  * @property {boolean} isCapturing Meet only — whether captions are on and being captured right now, mirrored by the FAB's recording look
- * @property {boolean} hasCaptionArrived Meet only — whether any caption has been captured this meeting, or since Start capture was last pressed
+ * @property {boolean} hasCaptionArrived Meet only — whether any caption has been captured this meeting, or since Start capture was last pressed or the user came back to the call
  * @property {CaptionsWatch | null} captionsWatch Meet only — memory of the captions watch, null until capture routines start
  * @property {CaptureWarning | null} captureWarning Meet only — capture warning showing right now
  * @property {boolean} isChatMessagesDomErrorCaptured
@@ -186,6 +186,7 @@
  * @property {boolean} isSettled captions have really come on, so from here on the toggle is the user's
  * @property {boolean} hasPressedBlind the one press allowed while the toggle can't be read has been used
  * @property {number} lastPressAt
+ * @property {number | null} goneSince since when the end-call button is gone
  * @property {number | null} callSince since when the end-call button shows, which includes the lobby
  * @property {number | null} inCallSince since when the user is known to be past the lobby
  * @property {"on" | "off" | "unknown"} toggle
@@ -296,7 +297,7 @@
 // | **001** | "Transcript element not found in DOM" |
 // | **002** | "Chat messages element not found in DOM" (currently not in use) |
 // | **003** | "Chat button element not found in DOM" |
-// | **004** | "Call end button element not found in DOM" |
+// | **004** | "Call end button element not found in DOM" (currently not in use on Meet) |
 // | **005** | "Transcript mutation failed to process" |
 // | **006** | "Chat messages mutation failed to process" |
 // | **007** | "Meeting title element not found in DOM" (currently not in use) |

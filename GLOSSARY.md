@@ -21,7 +21,7 @@ To turn a live meeting into a saved Meeting, exactly once. Exporting, webhook po
 _Avoid_: Process, save, pick up, end
 
 **Live file**:
-The transcript file of the live meeting, updated in the save folder the user picked while the meeting runs and completed once it is finalized. Text the user types into it is kept. There is none without a writable save folder.
+The transcript file of the live meeting, updated in the save folder the user picked while the meeting runs and completed once it is finalized. Text the user types into it is kept where possible, but an editor saving at the same moment can lose it: notes belong in Tape's note panel. There is none without a writable save folder.
 _Avoid_: Draft, autosave, partial file
 
 **Finalized marker**:

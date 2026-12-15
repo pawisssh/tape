@@ -45,6 +45,21 @@ function initGoogleMeet() {
 }
 
 /**
+ * @description Starts over for the next call in this page, once this one was ended: Rejoin,
+ * or another call opened from Meet's home page, doesn't necessarily reload it. The end-call
+ * button still showing after 10 seconds means the user didn't leave after all (a host gets a
+ * menu first), so the rest of the call is captured as a new meeting.
+ */
+async function restartForNextCallGoogleMeet() {
+    const isCallVisible = () => hasIconGoogleMeet(SELECTORS_GOOGLE_MEET.TEXT_CALL_END)
+    const endedAt = Date.now()
+    while (isCallVisible() && Date.now() - endedAt < 10000) await nextPoll()
+    await waitForElement(SELECTORS_GOOGLE_MEET.GOOGLE_SYMBOLS, SELECTORS_GOOGLE_MEET.TEXT_CALL_END)
+    console.log("Another call in the same page, starting over")
+    initGoogleMeet()
+}
+
+/**
  * @description Flips the FAB between capturing and not capturing to match what Meet is
  * actually doing. Runs every second for the whole meeting.
  * @param {ContentScriptState} state
@@ -181,39 +196,38 @@ function googleMeetRoutines(state) {
             })
 
         //*********** MEETING END ROUTINES **********//
-        try {
-            // CRITICAL DOM DEPENDENCY. Event listener to capture meeting end button click by user
-            selectElements(SELECTORS_GOOGLE_MEET.GOOGLE_SYMBOLS, SELECTORS_GOOGLE_MEET.TEXT_CALL_END)[0].parentElement.parentElement.addEventListener("click", () => {
-                // To suppress further errors
-                state.hasMeetingEnded = true
-                setCaptureWarningGoogleMeet(state, null)
+        // CRITICAL DOM DEPENDENCY. Captures a click on the meeting end button. Listens on the
+        // document, since Meet renders a new button when the user drops out and comes back.
+        document.addEventListener("click", function handleEndClick(event) {
+            const endButton = selectElements(SELECTORS_GOOGLE_MEET.GOOGLE_SYMBOLS, SELECTORS_GOOGLE_MEET.TEXT_CALL_END)[0]?.parentElement?.parentElement
+            if (!endButton?.contains(/** @type {Node} */ (event.target))) return
+            document.removeEventListener("click", handleEndClick, true)
 
-                if (state.transcriptObserver) {
-                    state.transcriptObserver.disconnect()
-                }
-                if (state.chatMessagesObserver) {
-                    state.chatMessagesObserver.disconnect()
-                }
+            // To suppress further errors
+            state.hasMeetingEnded = true
+            setCaptureWarningGoogleMeet(state, null)
 
-                // Push any data in the buffer variables to the transcript array. Needed to handle one or more speaking when meeting ends.
-                pushBufferToTranscript(state)
-                // Save to chrome storage and send message to download transcript from background script.
-                // Deliberately excludes "liveCommentNotes" — unlike transcript/chatMessages,
-                // state.liveCommentNotes is never kept in sync with storage (the floating
-                // widget's note panel writes straight to chrome.storage.local, bypassing
-                // `state` entirely), so re-flushing it here would overwrite the real saved
-                // notes with the always-empty in-memory array right before the background
-                // script reads them to finalize the meeting.
-                overWriteChromeStorage(state, ["transcript", "chatMessages"], true)
+            if (state.transcriptObserver) {
+                state.transcriptObserver.disconnect()
+            }
+            if (state.chatMessagesObserver) {
+                state.chatMessagesObserver.disconnect()
+            }
 
-                unmountFab()
-            })
-        } catch (err) {
-            console.error(err)
-            showNotificationGoogleMeet(extensionStatusJSON_bug)
+            // Push any data in the buffer variables to the transcript array. Needed to handle one or more speaking when meeting ends.
+            pushBufferToTranscript(state)
+            // Save to chrome storage and send message to download transcript from background script.
+            // Deliberately excludes "liveCommentNotes" — unlike transcript/chatMessages,
+            // state.liveCommentNotes is never kept in sync with storage (the floating
+            // widget's note panel writes straight to chrome.storage.local, bypassing
+            // `state` entirely), so re-flushing it here would overwrite the real saved
+            // notes with the always-empty in-memory array right before the background
+            // script reads them to finalize the meeting.
+            overWriteChromeStorage(state, ["transcript", "chatMessages"], true)
 
-            logError(state, "004", err)
-        }
+            unmountFab()
+            restartForNextCallGoogleMeet()
+        }, true)
     })
 }
 

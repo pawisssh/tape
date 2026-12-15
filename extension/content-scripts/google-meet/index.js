@@ -1,6 +1,9 @@
 initGoogleMeet()
 
 function initGoogleMeet() {
+    // A warning from before the page was reloaded
+    chrome.runtime.sendMessage({ type: "set_capture_warning", warning: null }, () => void chrome.runtime.lastError)
+
     // Attempt to recover last meeting, if any. Abort if it takes more than 15 seconds to prevent current meeting getting messed up.
     Promise.race([
         recoverLastMeeting(),
@@ -232,9 +235,9 @@ async function registerChatListenerGoogleMeet(state) {
 
         // CRITICAL DOM DEPENDENCY. Grab the chat messages element. This element is present, irrespective of chat ON/OFF, once it appears for this first time.
         const targetNode = await waitForElement(SELECTORS_GOOGLE_MEET.CHAT_LIVE_REGION)
-        if (state.hasMeetingEnded) return
         // Click again to close the chat messages
         chatMessagesButton.click()
+        if (state.hasMeetingEnded) return
         if (!targetNode) throw new Error("Chat messages element not found in DOM")
         state.chatMessagesTargetNode = targetNode
 

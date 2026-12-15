@@ -30,8 +30,13 @@ const emit = async (name, ...args) => {
 }
 const warn = (warning, id) => emit("message", { type: "set_capture_warning", warning }, { tab: { id } }, () => { })
 
-test("a warning's badge goes away when its tab reloads or closes", async () => {
-    for (const leave of [() => emit("updated", 1, { status: "loading" }, {}), () => emit("removed", 1)]) {
+test("a warning's badge goes away when its tab leaves the call's page, loads Tape anew or closes", async () => {
+    for (const leave of [
+        () => emit("updated", 1, { status: "loading" }, {}),
+        () => emit("updated", 1, { status: "loading" }, { url: "https://meet.google.com/landing" }),
+        () => warn(null, 1),
+        () => emit("removed", 1),
+    ]) {
         await warn("captions are off", 1)
         assert.equal(badge, "!")
         await leave()
@@ -39,8 +44,9 @@ test("a warning's badge goes away when its tab reloads or closes", async () => {
     }
 })
 
-test("another tab loading, closing or having no warning leaves the badge alone", async () => {
+test("a URL change within the call, or another tab, leaves the badge alone", async () => {
     await warn("captions are off", 1)
+    await emit("updated", 1, { status: "loading" }, { url: "https://meet.google.com/abc-defg-hij?authuser=1" })
     await emit("updated", 2, { status: "loading" }, {})
     await emit("removed", 2)
     await warn(null, 2)

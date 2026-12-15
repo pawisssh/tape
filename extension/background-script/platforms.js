@@ -358,6 +358,11 @@ export function deregisterZoomRedirect() {
 
 const MEET_CALL_URL = /^https:\/\/meet\.google\.com\/[a-z]{3,4}-[a-z]{4}-[a-z]{3,4}(?:[/?#]|$)/
 
+/** @param {string | undefined} url undefined on sites Tape has no access to */
+export function isMeetCallUrl(url) {
+    return !!url && MEET_CALL_URL.test(url)
+}
+
 /**
  * Makes sure a tab on a Meet call has Tape's content scripts. Registered scripts only run on
  * page load, so a call opened from Meet's home page without one (the home page itself is
@@ -366,7 +371,7 @@ const MEET_CALL_URL = /^https:\/\/meet\.google\.com\/[a-z]{3,4}-[a-z]{4}-[a-z]{3
  * @param {string | undefined} url
  */
 export async function ensureMeetContentScript(tabId, url) {
-    if (!url || !MEET_CALL_URL.test(url)) return
+    if (!isMeetCallUrl(url)) return
     // Not registered means the user turned Google Meet off
     if (await getContentScriptStatus("google_meet") !== "Enabled") return
     const target = { tabId }

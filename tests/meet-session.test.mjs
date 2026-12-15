@@ -114,6 +114,7 @@ function openMeet(path) {
 
 test("a rejoined call is a meeting of its own, and so is the rest of one the user didn't leave", async () => {
     const meet = openMeet("/abc-defg-hij")
+    assert.deepEqual([meet.messages[0].type, meet.messages[0].warning], ["set_capture_warning", null], "a reload clears the old warning")
     meet.document.icons = meet.joined
     await meet.run(3)
     assert.equal(meet.started(), 1)

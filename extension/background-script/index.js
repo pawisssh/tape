@@ -14,6 +14,7 @@ import {
     registerZoomRedirect,
     deregisterZoomRedirect,
     ensureMeetContentScript,
+    isMeetCallUrl,
 } from "./platforms.js"
 import {
     applyDeferredUpdateIfIdle,
@@ -282,9 +283,11 @@ chrome.tabs.onRemoved.addListener(function (tabId) {
     })
 })
 
-// A reload or leaving the page takes the content script that would clear its warning with it
-chrome.tabs.onUpdated.addListener((tabId, changeInfo) => {
-    if (changeInfo.status === "loading") showCaptureWarning(null, tabId)
+// Leaving the call's page takes the content script that would clear its warning with it. On a
+// call's URL the content script clears it on load, as "loading" can also be a URL change within
+// the page, with the warning still showing.
+chrome.tabs.onUpdated.addListener((tabId, changeInfo, tab) => {
+    if (changeInfo.status === "loading" && !isMeetCallUrl(tab.url)) showCaptureWarning(null, tabId)
 })
 
 // Registered content scripts have run by the time a loading tab is "complete". A URL change

@@ -176,6 +176,7 @@
  * @property {any} file FileSystemFileHandle
  * @property {number} blockCount finished transcript blocks already in the file
  * @property {string} pending the still-being-spoken block as last written to the file, "" if none
+ * @property {{ blockCount: number, pending: string, added: string }} [next] the update being written, with the text it adds. Still there afterwards only if it was interrupted
  */
 /**
  * @typedef {"captions-off" | "no-text" | "stopped"} CaptureWarning Meet only — why captions aren't reaching Tape: they never came on, they're on but no text has arrived, or they were turned off again

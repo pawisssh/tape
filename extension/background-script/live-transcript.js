@@ -6,7 +6,7 @@
 // without one the transcript is saved at the end of the meeting, as before.
 
 import { getWords } from "../obsidian/dictionary.js"
-import { applyDictionaryReplacements, getChatSection, getTranscriptString } from "./utils.js"
+import { applyDictionaryReplacements, escapeRegExp, getChatSection, getTranscriptString } from "./utils.js"
 import { getTranscriptFilename } from "./exporters.js"
 import { getLiveFile, getWritableSaveFolder, setLiveFile, uniqueName } from "./save-folder.js"
 
@@ -26,18 +26,48 @@ function enqueue(task) {
 }
 
 /**
+ * Finds the last place `block` was written in `text`. Editors may change line endings, or trim
+ * spaces and empty lines at the end, when the user saves the file, so those don't count.
+ * @param {string} text
+ * @param {string} block
+ * @returns {{ start: number, end: number } | null}
+ */
+function findBlock(text, block) {
+    if (!block.trim()) return null
+    const lines = block.trimEnd().split("\n").map((line) => escapeRegExp(line.trimEnd()))
+    const pattern = new RegExp(`${lines.join("[ \\t]*\\r?\\n")}[ \\t]*(?:(?:\\r?\\n){1,2}|$)`, "g")
+    const match = [...text.matchAll(pattern)].pop()
+    return match ? { start: match.index, end: match.index + match[0].length } : null
+}
+
+/**
  * Adds to the transcript in `text` without touching the rest, so notes the user typed into
- * the file are kept. Best effort: an editor saving during an update can still lose them. Only the block still being spoken is replaced, since
- * Meet keeps correcting it.
+ * the file are kept. Best effort: an editor saving during an update can still lose them. Only
+ * the block still being spoken is replaced, since Meet keeps correcting it.
  * @param {string} text the file as it is now
  * @param {string} pending the still-being-spoken block as last written, "" if none
  * @param {string} added finished blocks, then the block being spoken now
  * @returns {string}
  */
 export function updateTranscriptText(text, pending, added) {
-    const at = pending ? text.lastIndexOf(pending) : -1
-    if (at === -1) return text + added
-    return text.slice(0, at) + added + text.slice(at + pending.length)
+    const found = findBlock(text, pending)
+    if (found) return text.slice(0, found.start) + added + text.slice(found.end)
+    // An empty line between blocks, also when an editor trimmed the end of the file
+    const gap = !text || /\n\r?\n$/.test(text) ? "" : text.endsWith("\n") ? "\n" : "\n\n"
+    return text + gap + added
+}
+
+/**
+ * What the file holds. An update that was interrupted left `record.next`, and only the file
+ * itself tells whether that update made it.
+ * @param {any} file FileSystemFileHandle
+ * @param {LiveFile} record
+ * @returns {Promise<{ blockCount: number, pending: string }>}
+ */
+async function getWritten(file, record) {
+    if (!record.next) return record
+    const text = await (await file.getFile()).text()
+    return findBlock(text, record.next.added) ? record.next : record
 }
 
 /**
@@ -100,7 +130,7 @@ export function saveLiveTranscript(tabId) {
 
         const record = await getLiveFile()
         let file = await findLiveFile(folder, record, start)
-        const written = file ? record : { blockCount: 0, pending: "" }
+        const written = file && record ? await getWritten(file, record) : { blockCount: 0, pending: "" }
         const added = getTranscriptString(transcript.slice(written.blockCount)) + pending
         if (added === written.pending) return "saved"
 
@@ -114,8 +144,11 @@ export function saveLiveTranscript(tabId) {
             })
             file = await folder.getFileHandle(await uniqueName(folder, filename), { create: true })
         }
+        const next = { blockCount: transcript.length, pending }
+        // Noted before writing, so an update interrupted halfway isn't written twice
+        await setLiveFile({ meetingStartTimestamp: start, file, blockCount: written.blockCount, pending: written.pending, next: { ...next, added } })
         await updateFile(file, written.pending, added)
-        await setLiveFile({ meetingStartTimestamp: start, file, blockCount: transcript.length, pending })
+        await setLiveFile({ meetingStartTimestamp: start, file, ...next })
         return "saved"
     }).catch((err) => {
         console.error("Could not update the live transcript file:", err)
@@ -139,8 +172,9 @@ export function finishLiveTranscript(meeting) {
         const file = await findLiveFile(folder, record, meeting.meetingStartTimestamp)
         if (!file) return false
 
-        const added = getTranscriptString(meeting.transcript.slice(record.blockCount)) + getChatSection(meeting.chatMessages)
-        if (added !== record.pending) await updateFile(file, record.pending, added)
+        const written = await getWritten(file, record)
+        const added = getTranscriptString(meeting.transcript.slice(written.blockCount)) + getChatSection(meeting.chatMessages)
+        if (added !== written.pending) await updateFile(file, written.pending, added)
         return true
     }).catch((err) => {
         console.error("Could not complete the live transcript file:", err)

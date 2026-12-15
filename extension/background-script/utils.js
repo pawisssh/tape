@@ -63,7 +63,7 @@ export function formatCommentNotesAsUserNotes(liveCommentNotes) {
  * Escapes regex-special characters so a word can be matched literally.
  * @param {string} text
  */
-function escapeRegExp(text) {
+export function escapeRegExp(text) {
     return text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")
 }
 

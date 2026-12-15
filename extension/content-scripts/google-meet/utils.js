@@ -143,13 +143,28 @@ function readCaptionsToggleGoogleMeet() {
 }
 
 /**
+ * @description Meet's page, and its picture-in-picture window when one is open: Meet can show
+ * the call's controls there instead.
+ * @returns {Document[]}
+ */
+function getDocumentsGoogleMeet() {
+    const pictureInPicture = /** @type {any} */ (globalThis).documentPictureInPicture?.window?.document
+    return pictureInPicture ? [document, pictureInPicture] : [document]
+}
+
+/** @param {string} selector @returns {Element[]} */
+function queryAllGoogleMeet(selector) {
+    return getDocumentsGoogleMeet().flatMap(doc => Array.from(doc.querySelectorAll(selector)))
+}
+
+/**
  * @description The captions toggle's raw signals: its icon ligature and its button's
  * aria-pressed. null when no captions icon is in the toolbar.
  * @returns {{ iconText: string, ariaPressed: string | null } | null}
  */
 function findCaptionsToggleGoogleMeet() {
     // CRITICAL DOM DEPENDENCY
-    const icon = Array.from(document.querySelectorAll(SELECTORS_GOOGLE_MEET.GOOGLE_SYMBOLS))
+    const icon = queryAllGoogleMeet(SELECTORS_GOOGLE_MEET.GOOGLE_SYMBOLS)
         .find(element => SELECTORS_GOOGLE_MEET.TEXT_CAPTIONS_ALL.includes(element.textContent ?? ""))
     if (!icon) return null
     return { iconText: icon.textContent ?? "", ariaPressed: icon.closest("button")?.getAttribute("aria-pressed") ?? null }
@@ -251,7 +266,27 @@ function stepCaptionsWatchGoogleMeet(watch, { now, captionsToggle, isCallVisible
  * @param {string} iconText
  */
 function hasIconGoogleMeet(iconText) {
-    return Array.from(document.querySelectorAll(SELECTORS_GOOGLE_MEET.GOOGLE_SYMBOLS)).some(element => element.textContent === iconText)
+    return queryAllGoogleMeet(SELECTORS_GOOGLE_MEET.GOOGLE_SYMBOLS).some(element => element.textContent === iconText)
+}
+
+/**
+ * @description Whether a click landed on Meet's end-call button.
+ * @param {Event} event
+ */
+function isEndCallClickGoogleMeet(event) {
+    // CRITICAL DOM DEPENDENCY
+    return queryAllGoogleMeet(SELECTORS_GOOGLE_MEET.GOOGLE_SYMBOLS)
+        .some(icon => icon.textContent === SELECTORS_GOOGLE_MEET.TEXT_CALL_END && icon.parentElement?.parentElement?.contains(/** @type {Node} */ (event.target)))
+}
+
+/**
+ * @description The meeting code in a Meet URL's path, e.g. "abc-defg-hij". null on pages that
+ * aren't a call, such as the home page.
+ * @param {string} pathname
+ * @returns {string | null}
+ */
+function getMeetingCodeGoogleMeet(pathname) {
+    return pathname.match(/^\/([a-z]{3,4}-[a-z]{4}-[a-z]{3,4})(?:\/|$)/)?.[1] ?? null
 }
 
 /**
@@ -267,7 +302,7 @@ function watchCaptionsGoogleMeet(state) {
         isCallVisible: hasIconGoogleMeet(SELECTORS_GOOGLE_MEET.TEXT_CALL_END),
         // Neither icon shows in the lobby
         isInCall: !!findCaptionsToggleGoogleMeet() || hasIconGoogleMeet(SELECTORS_GOOGLE_MEET.TEXT_CHAT),
-        hasRegion: !!document.querySelector(SELECTORS_GOOGLE_MEET.TRANSCRIPT_REGION),
+        hasRegion: queryAllGoogleMeet(SELECTORS_GOOGLE_MEET.TRANSCRIPT_REGION).length > 0,
         hasCaptionArrived: state.hasCaptionArrived,
     })
     if (hasLeft) {
@@ -329,13 +364,20 @@ function setCaptureWarningGoogleMeet(state, warning) {
  * @description Stores the block still being spoken, so a closed tab doesn't lose it, then has
  * the background script update the live file. Tells the user once if the file can't be
  * written; the second failure in a row counts, since one can be another app holding the file.
+ * Does nothing once another tab's meeting is the live one: the block would end up in that one.
  * @param {ContentScriptState} state
  * @param {{ problem: string | null, isReported: boolean }} liveSave kept between calls
  */
 function saveLiveTranscriptGoogleMeet(state, liveSave) {
-    const pendingTranscriptBlock = getPendingTranscriptBlock(state)
-    if (!state.transcript.length && !pendingTranscriptBlock) return
-    chrome.storage.local.set({ pendingTranscriptBlock }, () => {
+    chrome.storage.local.get(["meetingStartTimestamp"], (resultUntyped) => {
+        const { meetingStartTimestamp } = /** @type {ResultLocal} */ (resultUntyped)
+        if (meetingStartTimestamp !== state.meetingStartTimestamp || state.hasMeetingEnded) return
+        const pendingTranscriptBlock = getPendingTranscriptBlock(state)
+        if (!state.transcript.length && !pendingTranscriptBlock) return
+        chrome.storage.local.set({ pendingTranscriptBlock }, () => requestLiveSave())
+    })
+
+    function requestLiveSave() {
         /** @type {ExtensionMessage} */
         const message = { type: "save_live_transcript" }
         chrome.runtime.sendMessage(message, (responseUntyped) => {
@@ -353,7 +395,7 @@ function saveLiveTranscriptGoogleMeet(state, liveSave) {
             }
             liveSave.problem = problem
         })
-    })
+    }
 }
 
 /**

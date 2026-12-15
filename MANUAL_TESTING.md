@@ -458,6 +458,10 @@ Reload the built extension, then on Google Meet:
 11. Auto mode, join alone and stay silent for a minute: the "no caption text yet" warning shows and goes away when you speak.
 12. Open `meet.google.com`, then start or open a call from there without reloading: the float bar shows up and capture starts. Then leave and press Rejoin: the float bar comes back, captions turn on, and the rejoined call is saved as its own Meeting.
 13. As host, click the end-call button and dismiss the menu instead of leaving: about 10 seconds later the float bar comes back and the rest of the call is captured as a new Meeting.
+14. Have the host end the call for everyone, then open another call from Meet's home page without reloading: each call is saved as its own Meeting.
+15. With captions on and nobody speaking, run `document.querySelectorAll('div[role="region"][tabindex="0"]').length` in the console. It must be at least 1: Tape's single press of C while the toggle can't be read assumes that no region means captions are off.
+16. Switch tabs so Meet opens its picture-in-picture window, and end the call from there: the Meeting is saved right away.
+17. Get a capture warning (turn captions off and wait 5 seconds), then reload the tab: the "!" on the toolbar icon goes away.
 
 ## Live transcript file
 

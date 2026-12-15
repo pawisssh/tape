@@ -47,3 +47,25 @@ test('a Meet call opened without a page load gets the content scripts once', asy
         delete globalThis.isTapeInjecting
     }
 })
+
+test("a failed injection into a Meet call is tried again on the next URL change", async () => {
+    const config = PLATFORM_CONFIGS.google_meet
+    let attempts = 0
+    globalThis.chrome = {
+        scripting: {
+            getRegisteredContentScripts: async () => [{ id: config.id }],
+            executeScript: async ({ func, files }) => {
+                if (func) return [{ result: func() }]
+                if (++attempts === 1) throw new Error("navigating")
+            },
+        },
+    }
+    try {
+        await assert.rejects(ensureMeetContentScript(1, 'https://meet.google.com/abc-defg-hij'))
+        await ensureMeetContentScript(1, 'https://meet.google.com/abc-defg-hij')
+        assert.equal(attempts, 2)
+    } finally {
+        delete globalThis.chrome
+        delete globalThis.isTapeInjecting
+    }
+})

@@ -49,11 +49,14 @@ function initGoogleMeet() {
  * or another call opened from Meet's home page, doesn't necessarily reload it. The end-call
  * button still showing after 10 seconds means the user didn't leave after all (a host gets a
  * menu first), so the rest of the call is captured as a new meeting.
+ * @param {boolean} isInNextCall the page has already moved on to the next call
  */
-async function restartForNextCallGoogleMeet() {
+async function restartForNextCallGoogleMeet(isInNextCall) {
     const isCallVisible = () => hasIconGoogleMeet(SELECTORS_GOOGLE_MEET.TEXT_CALL_END)
     const endedAt = Date.now()
-    while (isCallVisible() && Date.now() - endedAt < 10000) await nextPoll()
+    // Either way, the ended meeting gets a moment to be handed to the background script
+    const patience = isInNextCall ? 1000 : 10000
+    while (isCallVisible() && Date.now() - endedAt < patience) await nextPoll()
     await waitForElement(SELECTORS_GOOGLE_MEET.GOOGLE_SYMBOLS, SELECTORS_GOOGLE_MEET.TEXT_CALL_END)
     console.log("Another call in the same page, starting over")
     initGoogleMeet()
@@ -139,11 +142,19 @@ function googleMeetRoutines(state) {
             console.log(`Captions toggle found: ${toggle?.iconText}, aria-pressed=${toggle?.ariaPressed}, reads ${readCaptionsToggleGoogleMeet()}`)
         })
         syncCaptureStateGoogleMeet(state)
+        let meetingCode = getMeetingCodeGoogleMeet(location.pathname)
         const captureStateInterval = setInterval(() => {
             if (state.hasMeetingEnded) {
                 clearInterval(captureStateInterval)
                 return
             }
+            // The host ended the call or removed the user, who then opened another one
+            const currentCode = getMeetingCodeGoogleMeet(location.pathname)
+            if (meetingCode && currentCode && currentCode !== meetingCode) {
+                endMeeting(true)
+                return
+            }
+            meetingCode ??= currentCode
             syncCaptureStateGoogleMeet(state)
             watchCaptionsGoogleMeet(state)
         }, 1000)
@@ -159,49 +170,23 @@ function googleMeetRoutines(state) {
         }, 5000)
 
         // REGISTER CHAT MESSAGES LISTENER
-        // Wait for chat icon to be visible. When user is waiting in meeting lobbing for someone to let them in, the call end icon is visible, but the chat icon is still not visible.
-        waitForElement(SELECTORS_GOOGLE_MEET.GOOGLE_SYMBOLS, SELECTORS_GOOGLE_MEET.TEXT_CHAT)
-            .then(() => {
-                const chatMessagesButton = selectElements(SELECTORS_GOOGLE_MEET.GOOGLE_SYMBOLS, SELECTORS_GOOGLE_MEET.TEXT_CHAT)[0]
-                // Force open chat messages to make the required DOM to appear. Otherwise, the required chatMessages DOM element is not available.
-                chatMessagesButton.click()
-
-                // Allow DOM to be updated. Once updated, next "then" block will be executed.
-                return waitForElement(SELECTORS_GOOGLE_MEET.CHAT_LIVE_REGION)
-                    .then(targetNode => ({ targetNode, chatMessagesButton }))
-            })
-            .then(({ targetNode, chatMessagesButton }) => {
-                // Click again to close the chat messages 
-                chatMessagesButton.click()
-                // CRITICAL DOM DEPENDENCY. Grab the chat messages element. This element is present, irrespective of chat ON/OFF, once it appears for this first time.
-                state.chatMessagesTargetNode = targetNode
-
-                // Create chat messages observer instance linked to the callback function. Registered irrespective of operation mode.
-                if (state.chatMessagesTargetNode) {
-                    state.chatMessagesObserver = new MutationObserver((mutations) =>
-                        chatMessagesMutationCallback(state, mutations)
-                    )
-                    state.chatMessagesObserver.observe(state.chatMessagesTargetNode, mutationConfig)
-                }
-                else {
-                    throw new Error("Chat messages element not found in DOM")
-                }
-            })
-            .catch((err) => {
-                console.error(err)
-                state.isChatMessagesDomErrorCaptured = true
-                showNotificationGoogleMeet(extensionStatusJSON_bug)
-
-                logError(state, "003", err)
-            })
+        registerChatListenerGoogleMeet(state)
 
         //*********** MEETING END ROUTINES **********//
-        // CRITICAL DOM DEPENDENCY. Captures a click on the meeting end button. Listens on the
-        // document, since Meet renders a new button when the user drops out and comes back.
-        document.addEventListener("click", function handleEndClick(event) {
-            const endButton = selectElements(SELECTORS_GOOGLE_MEET.GOOGLE_SYMBOLS, SELECTORS_GOOGLE_MEET.TEXT_CALL_END)[0]?.parentElement?.parentElement
-            if (!endButton?.contains(/** @type {Node} */ (event.target))) return
-            document.removeEventListener("click", handleEndClick, true)
+        // Captures a click on the meeting end button. Listens on the document, since Meet renders
+        // a new button when the user drops out and comes back, and on the picture-in-picture
+        // window's document, where the button can be too.
+        const endListening = new AbortController()
+        const listenForEndClick = (/** @type {Document} */ doc) => doc.addEventListener("click", (event) => {
+            if (!state.hasMeetingEnded && isEndCallClickGoogleMeet(event)) endMeeting()
+        }, { capture: true, signal: endListening.signal })
+        getDocumentsGoogleMeet().forEach(listenForEndClick)
+        const pictureInPicture = /** @type {any} */ (globalThis).documentPictureInPicture
+        pictureInPicture?.addEventListener("enter", (/** @type {any} */ event) => listenForEndClick(event.window.document), { signal: endListening.signal })
+
+        /** @param {boolean} [isInNextCall] the page already shows another call, so there's no leaving to wait for */
+        function endMeeting(isInNextCall = false) {
+            endListening.abort()
 
             // To suppress further errors
             state.hasMeetingEnded = true
@@ -226,9 +211,45 @@ function googleMeetRoutines(state) {
             overWriteChromeStorage(state, ["transcript", "chatMessages"], true)
 
             unmountFab()
-            restartForNextCallGoogleMeet()
-        }, true)
+            restartForNextCallGoogleMeet(isInNextCall)
+        }
     })
+}
+
+/**
+ * @description Opens and closes the chat once, so Meet renders it, then observes it. Stops if
+ * the meeting ends first: the next call in the same page registers its own listener.
+ * @param {ContentScriptState} state
+ */
+async function registerChatListenerGoogleMeet(state) {
+    try {
+        // Wait for chat icon to be visible. When user is waiting in meeting lobbing for someone to let them in, the call end icon is visible, but the chat icon is still not visible.
+        await waitForElement(SELECTORS_GOOGLE_MEET.GOOGLE_SYMBOLS, SELECTORS_GOOGLE_MEET.TEXT_CHAT)
+        if (state.hasMeetingEnded) return
+        const chatMessagesButton = selectElements(SELECTORS_GOOGLE_MEET.GOOGLE_SYMBOLS, SELECTORS_GOOGLE_MEET.TEXT_CHAT)[0]
+        // Force open chat messages to make the required DOM to appear. Otherwise, the required chatMessages DOM element is not available.
+        chatMessagesButton.click()
+
+        // CRITICAL DOM DEPENDENCY. Grab the chat messages element. This element is present, irrespective of chat ON/OFF, once it appears for this first time.
+        const targetNode = await waitForElement(SELECTORS_GOOGLE_MEET.CHAT_LIVE_REGION)
+        if (state.hasMeetingEnded) return
+        // Click again to close the chat messages
+        chatMessagesButton.click()
+        if (!targetNode) throw new Error("Chat messages element not found in DOM")
+        state.chatMessagesTargetNode = targetNode
+
+        // Create chat messages observer instance linked to the callback function. Registered irrespective of operation mode.
+        state.chatMessagesObserver = new MutationObserver((mutations) =>
+            chatMessagesMutationCallback(state, mutations)
+        )
+        state.chatMessagesObserver.observe(targetNode, mutationConfig)
+    } catch (err) {
+        console.error(err)
+        state.isChatMessagesDomErrorCaptured = true
+        showNotificationGoogleMeet(extensionStatusJSON_bug)
+
+        logError(state, "003", err)
+    }
 }
 
 /**

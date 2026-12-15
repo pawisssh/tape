@@ -282,6 +282,11 @@ chrome.tabs.onRemoved.addListener(function (tabId) {
     })
 })
 
+// A reload or leaving the page takes the content script that would clear its warning with it
+chrome.tabs.onUpdated.addListener((tabId, changeInfo) => {
+    if (changeInfo.status === "loading") showCaptureWarning(null, tabId)
+})
+
 // Registered content scripts have run by the time a loading tab is "complete". A URL change
 // in a tab that isn't loading is navigation within the page, which runs none.
 chrome.tabs.onUpdated.addListener((tabId, changeInfo, tab) => {

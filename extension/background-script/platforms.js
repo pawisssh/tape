@@ -382,5 +382,14 @@ export async function ensureMeetContentScript(tabId, url) {
     })
     if (isPresent) return
     console.log("Meet call opened without a page load, injecting content scripts")
-    await chrome.scripting.executeScript({ target, files: PLATFORM_CONFIGS.google_meet.js })
+    try {
+        await chrome.scripting.executeScript({ target, files: PLATFORM_CONFIGS.google_meet.js })
+    } catch (error) {
+        // Give up the claim, so the next URL change in this page tries again
+        await chrome.scripting.executeScript({
+            target,
+            func: () => { /** @type {any} */ (globalThis).isTapeInjecting = false },
+        }).catch(() => { })
+        throw error
+    }
 }

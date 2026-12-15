@@ -37,7 +37,7 @@ globalThis.indexedDB = {
                 close() {},
                 transaction() {
                     const tx = { objectStore: () => ({ get: (k) => ({ result: idb[k] }), put: (v, k) => { idb[k] = v; return {} } }) }
-                    queueMicrotask(() => tx.oncomplete())
+                    queueMicrotask(() => tx.oncomplete?.())
                     return tx
                 },
             }
@@ -190,7 +190,61 @@ test("another tab, or file saving turned off, writes nothing", async () => {
     assert.deepEqual(files, {})
 })
 
-test("text is appended when the block being spoken can't be found in the file", () => {
-    assert.equal(updateTranscriptText("edited", "gone", "new"), "editednew")
-    assert.equal(updateTranscriptText("a", "", "b"), "ab")
+test("text is appended after an empty line when the block being spoken can't be found in the file", () => {
+    assert.equal(updateTranscriptText("edited", "gone", "new"), "edited\n\nnew")
+    assert.equal(updateTranscriptText("a\n", "", "b"), "a\n\nb")
+    assert.equal(updateTranscriptText("a\n\n", "", "b"), "a\n\nb")
+    assert.equal(updateTranscriptText("", "", "b"), "b")
+})
+
+test("an editor that trims the file or changes its line endings doesn't duplicate anything", async () => {
+    for (const saveInEditor of [(text) => text.trimEnd(), (text) => `${text.trimEnd()}\n`, (text) => text.replaceAll("\n", "\r\n")]) {
+        files = {}
+        idb = { folder: makeFolder(files) }
+        local.transcript = [block("Ann", "what (a+b)?")]
+        local.pendingTranscriptBlock = block("Bob", "one ", 32)
+        await saveLiveTranscript(TAB)
+        files[NAME] = saveInEditor(files[NAME])
+        local.pendingTranscriptBlock = block("Bob", "one two", 32)
+        await saveLiveTranscript(TAB)
+        files[NAME] = saveInEditor(files[NAME])
+        local.transcript.push(block("Bob", "one two", 32), block("Cat", "three", 33))
+        local.pendingTranscriptBlock = null
+        await saveLiveTranscript(TAB)
+        assert.deepEqual(texts(files[NAME].replaceAll("\r", "")), ["what (a+b)?", "one two", "three"])
+    }
+})
+
+test("a save interrupted before or after the file was written repeats and loses nothing", async () => {
+    for (const isFileWritten of [true, false]) {
+        files = {}
+        idb = { folder: makeFolder(files) }
+        local.lastFinalizedMeetingStartTimestamp = undefined
+        local.meetingTabId = TAB
+        local.transcript = [block("Ann", "one")]
+        local.pendingTranscriptBlock = block("Bob", "tw", 32)
+        await saveLiveTranscript(TAB)
+
+        const before = files[NAME]
+        let record = idb["live-file"]
+        Object.defineProperty(idb, "live-file", {
+            configurable: true,
+            get: () => record,
+            set(value) {
+                if (!value.next) throw new Error("the browser stopped")
+                record = value
+            },
+        })
+        local.transcript = [block("Ann", "one"), block("Bob", "two", 32)]
+        local.pendingTranscriptBlock = block("Cat", "thr", 33)
+        await saveLiveTranscript(TAB)
+        Object.defineProperty(idb, "live-file", { value: record, writable: true })
+        if (!isFileWritten) files[NAME] = before
+
+        local.transcript.push(block("Cat", "three", 33))
+        local.pendingTranscriptBlock = null
+        local.meetings = []
+        await endMeeting()
+        assert.deepEqual(texts(files[NAME]), ["one", "two", "three"])
+    }
 })

@@ -446,10 +446,30 @@ Reload the built extension, then on Google Meet:
 1. Auto mode, join a call: Tape turns captions on and the float bar turns orange (capturing) with the timer counting from when you joined.
 2. Auto or manual mode, join with captions off and turn them on yourself a minute later with Meet's CC button: the float bar switches from the grey play look to capturing within about 2 seconds, the timer shows time since joining, and the saved Meeting has those captions.
 3. Manual mode, join: the float bar stays grey with a play icon and `0:00:00`. Click the play/timer segment ("Start capture"): captions turn on and capture starts.
-4. Turn captions off mid-call: the float bar goes back to grey/play, and Tape does not turn captions back on. Turn them on again: capture resumes, and everything ends up in one Meeting.
+4. Turn captions off mid-call: the float bar goes back to grey/play, Tape does not turn captions back on, and after about 5 seconds a warning says capture stopped (on the page, and a "!" on the toolbar icon). Turn them on again: capture resumes, and everything ends up in one Meeting.
 5. Make the window narrow until the captions button moves into More options, with captions off. Click Start capture: a banner asks you to turn on captions (press C, or use the captions button); turning them on starts capture.
 6. None of the above shows the "Tape encountered a new error" banner.
-7. On joining, the console logs `Captions toggle found: <icon>, aria-pressed=<value>, reads <on|off|unknown>`. With captions off and then on, also note the captions icon text in DevTools (`.google-symbols` inside the captions button) and its button's `aria-pressed`. Newer Meet shows `translate_cc` (a translate + captions menu) and Tape reads its state from `aria-pressed` only; if that button has no `aria-pressed`, auto mode can't tell captions are off and won't turn them on. Older Meet shows `closed_caption_off` / `closed_caption`.
-7a. Auto mode on an account where Meet's shortcuts load late: captions still come on within ~15 seconds of joining (Tape re-sends C every 1.5s while the toggle reads off), and never flip back off.
+7. On joining, the console logs `Captions toggle found: <icon>, aria-pressed=<value>, reads <on|off|unknown>`. With captions off and then on, also note the captions icon text in DevTools (`.google-symbols` inside the captions button) and its button's `aria-pressed`. Newer Meet shows `translate_cc` (a translate + captions menu) and Tape reads its state from `aria-pressed` only; if that button has no `aria-pressed`, auto mode can't tell captions are off and presses C only once, 8 seconds in, if no captions region is on the page. Older Meet shows `closed_caption_off` / `closed_caption`.
+7a. Auto mode on an account where Meet's shortcuts load late: captions still come on (Tape re-sends C every 2s for as long as the toggle reads off), and never flip back off.
 8. Join a call that needs admission (ask to join, wait in the lobby, get admitted), then turn captions on: capture starts and the captions land in the saved Meeting. Tape now looks for the captions region from the lobby on, so check it doesn't latch onto a lobby element.
-8a. Auto mode, same admission flow, but wait in the lobby for more than 15 seconds before being admitted: captions come on by themselves after admission. (If Meet shows the captions button in the lobby, Tape's 10 tries could run out before you're admitted.)
+8a. Auto mode, same admission flow, but wait in the lobby for more than 15 seconds before being admitted: captions come on by themselves after admission, with no warning while waiting.
+9. Auto mode, join and switch to another tab right away: captions still come on and get captured. Same with Meet's window fully covered by another one.
+10. Auto mode, narrow window from the start, so the captions button is under More options: captions come on about 8 seconds after joining, and stay on.
+11. Auto mode, join alone and stay silent for a minute: the "no caption text yet" warning shows and goes away when you speak.
+12. Open `meet.google.com`, then start or open a call from there without reloading: the float bar shows up and capture starts. Then leave and press Rejoin: the float bar comes back, captions turn on, and the rejoined call is saved as its own Meeting.
+13. As host, click the end-call button and dismiss the menu instead of leaving: about 10 seconds later the float bar comes back and the rest of the call is captured as a new Meeting.
+14. Have the host end the call for everyone, then open another call from Meet's home page without reloading: each call is saved as its own Meeting.
+15. With captions on and nobody speaking, run `document.querySelectorAll('div[role="region"][tabindex="0"]').length` in the console. It must be at least 1: Tape's single press of C while the toggle can't be read assumes that no region means captions are off.
+16. Switch tabs so Meet opens its picture-in-picture window, and end the call from there: the Meeting is saved right away.
+17. Get a capture warning (turn captions off and wait 5 seconds), then reload the tab: the "!" on the toolbar icon goes away.
+
+## Live transcript file
+
+With a folder chosen in Settings → Files (and "Allow on every visit" picked when Chrome asks):
+
+1. In a Meet call, open the `.md` file in the folder while talking: it's updated about every 5 seconds, including the sentence still being spoken by someone who talks without a break.
+2. Type a note into the file during the call: it's normally still there after the next updates and after the meeting ends. This is best effort: an editor saving at the same moment as Tape can lose one side's change.
+3. End the call: the same file gets the last words and the chat messages, with no second "(2)" file.
+4. Close the Meet tab mid-sentence instead of leaving: the file and the saved Meeting have the last sentence.
+5. Close every other Tape page, restart Chrome, and join a call: the file still appears. If not, a banner says Tape can't write to the folder, and the transcript goes to Downloads/Tape at the end.
+6. With no folder chosen: a banner says the file will be saved when the meeting ends, once per call, and it is.

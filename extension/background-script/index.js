@@ -2,6 +2,7 @@ import { runLiveAssist, getLiveAssistPreview } from "./live-assist.js"
 import { ALARM_NAME } from "./config.js"
 import { createMeetingLifecycle } from "./meetings.js"
 import { exportFinalizedMeeting } from "./after-finalize.js"
+import { saveLiveTranscript } from "./live-transcript.js"
 import { downloadTranscript, postTranscriptToWebhook } from "./exporters.js"
 import {
     getPermissionStatus,
@@ -12,12 +13,15 @@ import {
     reRegisterContentScripts,
     registerZoomRedirect,
     deregisterZoomRedirect,
+    ensureMeetContentScript,
+    isMeetCallUrl,
 } from "./platforms.js"
 import {
     applyDeferredUpdateIfIdle,
     openExtensionPopup,
     checkAndCreateAlarm,
-    openSidePanel
+    openSidePanel,
+    showCaptureWarning
 } from "./utils.js"
 
 const meetingLifecycle = createMeetingLifecycle({ afterFinalize: exportFinalizedMeeting })
@@ -59,6 +63,15 @@ chrome.runtime.onMessage.addListener(function (messageUnTyped, sender, sendRespo
             sendResponse(toExtensionResponse(result))
             applyDeferredUpdateIfIdle()
         })
+    }
+
+    if (message.type === "save_live_transcript") {
+        saveLiveTranscript(sender.tab?.id).then((outcome) => sendResponse({ success: true, message: outcome }))
+    }
+
+    if (message.type === "set_capture_warning") {
+        showCaptureWarning(message.warning || null, sender.tab?.id)
+        sendResponse({ success: true })
     }
 
     if (message.type === "download_transcript_at_index") {
@@ -264,9 +277,24 @@ chrome.runtime.onMessage.addListener(function (messageUnTyped, sender, sendRespo
 
 // Finalize the live meeting if its meeting tab is closed
 chrome.tabs.onRemoved.addListener(function (tabId) {
+    showCaptureWarning(null, tabId)
     meetingLifecycle.meetingEnded({ via: "tab-closed", tabId }).then(() => {
         applyDeferredUpdateIfIdle()
     })
+})
+
+// Leaving the call's page takes the content script that would clear its warning with it. On a
+// call's URL the content script clears it on load, as "loading" can also be a URL change within
+// the page, with the warning still showing.
+chrome.tabs.onUpdated.addListener((tabId, changeInfo, tab) => {
+    if (changeInfo.status === "loading" && !isMeetCallUrl(tab.url)) showCaptureWarning(null, tabId)
+})
+
+// Registered content scripts have run by the time a loading tab is "complete". A URL change
+// in a tab that isn't loading is navigation within the page, which runs none.
+chrome.tabs.onUpdated.addListener((tabId, changeInfo, tab) => {
+    if (tab.status !== "complete" || (!changeInfo.url && changeInfo.status !== "complete")) return
+    ensureMeetContentScript(tabId, tab.url).catch((error) => console.error("Could not check the Meet tab:", error))
 })
 
 // Listen for extension updates

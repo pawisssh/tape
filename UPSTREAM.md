@@ -16,4 +16,4 @@ Decisions:
 | `aa0a1f9` | Fix FAB lag | n/a | Upstream stopped repainting the FAB on every transcript storage write. Tape's FAB only listens for `meetingStartTimestamp`. |
 | `a1dea62` | Handle new translate + captions icon in Google Meet | ported | PR #7. Its Teams shortcut refactor became the shared `dispatchKeyboardShortcut`. Upstream's manual-mode banner move was skipped, because the FAB's play state covers it. |
 | `c1229b6` | Retry Google Meet captions shortcut until captions are on | ported | PR #7, adapted to `readCaptionsToggleGoogleMeet`, plus a single-loop guard. |
-| `744c59b` | Tweak for release | ported | PR #7. Never sends "c" while the toggle state is unknown. Its version bump and zip were skipped. |
+| `744c59b` | Tweak for release | ported | PR #7. Never sends "c" while the toggle state is unknown (since relaxed: one press, only with no captions region on the page). Its version bump and zip were skipped. |

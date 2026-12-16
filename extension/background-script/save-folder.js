@@ -50,6 +50,26 @@ export function clearSaveFolder() {
     return withStore("readwrite", (store) => store.delete("folder"))
 }
 
+/** @returns {Promise<LiveFile | undefined>} the last live file written (see live-transcript.js) */
+export function getLiveFile() {
+    return withStore("readonly", (store) => store.get("live-file"))
+}
+
+/** @param {LiveFile} liveFile @returns {Promise<void>} */
+export function setLiveFile(liveFile) {
+    return withStore("readwrite", (store) => store.put(liveFile, "live-file"))
+}
+
+/**
+ * @returns {Promise<any>} the picked FileSystemDirectoryHandle, or "none": no folder picked,
+ * or "unavailable": its permission lapsed
+ */
+export async function getWritableSaveFolder() {
+    const folder = await getSaveFolder()
+    if (!folder) return "none"
+    return (await folder.queryPermission({ mode: "readwrite" })) === "granted" ? folder : "unavailable"
+}
+
 /**
  * First free name: "name.md", then "name (2).md", "name (3).md"…
  * @param {any} folder FileSystemDirectoryHandle
@@ -80,9 +100,8 @@ export async function uniqueName(folder, filename) {
  */
 export async function writeToSaveFolder(filename, content) {
     try {
-        const folder = await getSaveFolder()
-        if (!folder) return "none"
-        if ((await folder.queryPermission({ mode: "readwrite" })) !== "granted") return "unavailable"
+        const folder = await getWritableSaveFolder()
+        if (typeof folder === "string") return /** @type {"none" | "unavailable"} */ (folder)
         const file = await folder.getFileHandle(await uniqueName(folder, filename), { create: true })
         const writable = await file.createWritable()
         await writable.write(content)

@@ -18,9 +18,9 @@ Run npm install and npm run build, then open chrome://extensions, enable Develop
 ![screenshot-2](/assets/screenshot-2.png)
 Tape has two modes of operation.
 
-**In both modes, transcript will be downloaded as a Markdown (`.md`) file at the end of each meeting.**
+**In both modes, the transcript is saved as a Markdown (`.md`) file.** Choose a folder in Settings → Files to have the file updated every few seconds during a Google Meet call, so you can read it as the meeting goes. Without a folder, it's downloaded at the end of the meeting.
 
-- **Auto mode:** Automatically records transcripts for all meetings
+- **Auto mode:** Automatically records transcripts for all meetings. On Google Meet, Tape keeps turning captions on until they stay on, and shows a warning on the page and its toolbar icon if no captions arrive.
 - **Manual mode:** Switch on Tape by clicking on captions icon in Google Meet (CC icon)
 
 

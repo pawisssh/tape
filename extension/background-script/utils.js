@@ -63,7 +63,7 @@ export function formatCommentNotesAsUserNotes(liveCommentNotes) {
  * Escapes regex-special characters so a word can be matched literally.
  * @param {string} text
  */
-function escapeRegExp(text) {
+export function escapeRegExp(text) {
     return text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")
 }
 
@@ -118,6 +118,15 @@ export function getChatMessagesString(chatMessages) {
 }
 
 /**
+ * The chat messages as the closing section of a transcript file, "" if there are none
+ * @param {ChatMessage[] | undefined} chatMessages
+ */
+export function getChatSection(chatMessages) {
+    if (!chatMessages?.length) return ""
+    return `\n\n---------------\nCHAT MESSAGES\n---------------\n\n${getChatMessagesString(chatMessages)}`
+}
+
+/**
  * Applies an extension update deferred by onUpdateAvailable, once no live meeting is being
  * captured or finalized (the Meeting lifecycle module clears meetingTabId when it's done).
  */
@@ -132,6 +141,37 @@ export function applyDeferredUpdateIfIdle() {
             })
         }
     })
+}
+
+const CAPTURE_WARNING_ID = "tape-capture-warning"
+
+/**
+ * Shows a capture warning outside the meeting tab, for a user who is looking at another one:
+ * a badge on the toolbar icon, and a notification when that optional permission is granted.
+ * @param {string | null} warning null clears it, unless another tab's warning is showing
+ * @param {number | undefined} tabId the meeting tab it's about
+ */
+export async function showCaptureWarning(warning, tabId) {
+    if (!warning) {
+        const { captureWarningTabId } = await chrome.storage.session.get(["captureWarningTabId"])
+        if (captureWarningTabId !== tabId) return
+    }
+    await chrome.storage.session.set({ captureWarningTabId: warning ? tabId : null })
+    chrome.action.setBadgeBackgroundColor({ color: "#f34f16" })
+    chrome.action.setBadgeText({ text: warning ? "!" : "" })
+    chrome.action.setTitle({ title: warning || "Tape" })
+    // Undefined without the permission
+    if (!chrome.notifications) return
+    if (warning) {
+        chrome.notifications.create(CAPTURE_WARNING_ID, {
+            type: "basic",
+            iconUrl: chrome.runtime.getURL("extension/icon.png"),
+            title: "Check your captions",
+            message: warning,
+        }, () => void chrome.runtime.lastError)
+    } else {
+        chrome.notifications.clear(CAPTURE_WARNING_ID, () => void chrome.runtime.lastError)
+    }
 }
 
 /**

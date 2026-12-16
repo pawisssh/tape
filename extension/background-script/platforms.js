@@ -355,3 +355,46 @@ export function deregisterZoomRedirect() {
         })
     })
 }
+
+const MEET_CALL_URL = /^https:\/\/meet\.google\.com\/[a-z]{3,4}-[a-z]{4}-[a-z]{3,4}(?:[/?#]|$)/
+
+/** @param {string | undefined} url undefined on sites Tape has no access to */
+export function isMeetCallUrl(url) {
+    return !!url && MEET_CALL_URL.test(url)
+}
+
+/**
+ * Makes sure a tab on a Meet call has Tape's content scripts. Registered scripts only run on
+ * page load, so a call opened from Meet's home page without one (the home page itself is
+ * excluded) would never be captured.
+ * @param {number} tabId
+ * @param {string | undefined} url
+ */
+export async function ensureMeetContentScript(tabId, url) {
+    if (!isMeetCallUrl(url)) return
+    // Not registered means the user turned Google Meet off
+    if (await getContentScriptStatus("google_meet") !== "Enabled") return
+    const target = { tabId }
+    const [{ result: isPresent }] = await chrome.scripting.executeScript({
+        target,
+        // Checks and claims in one go, so two calls can't both inject
+        func: () => {
+            const scope = /** @type {any} */ (globalThis)
+            const isPresent = typeof scope.initGoogleMeet === "function" || scope.isTapeInjecting === true
+            scope.isTapeInjecting = true
+            return isPresent
+        },
+    })
+    if (isPresent) return
+    console.log("Meet call opened without a page load, injecting content scripts")
+    try {
+        await chrome.scripting.executeScript({ target, files: PLATFORM_CONFIGS.google_meet.js })
+    } catch (error) {
+        // Give up the claim, so the next URL change in this page tries again
+        await chrome.scripting.executeScript({
+            target,
+            func: () => { /** @type {any} */ (globalThis).isTapeInjecting = false },
+        }).catch(() => { })
+        throw error
+    }
+}

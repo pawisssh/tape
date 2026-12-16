@@ -1,8 +1,19 @@
-import { getTranscriptString, getChatMessagesString } from './utils.js'
+import { getTranscriptString, getChatMessagesString, getChatSection } from './utils.js'
 import { TIMEFORMAT } from './config.js'
 import { buildFilename, resolveFilenameTemplate } from '../obsidian/markdown.js'
 import { cleanFileTitle } from '../obsidian/file-title.js'
 import { writeToSaveFolder } from './save-folder.js'
+
+/**
+ * @param {Meeting} meeting
+ * @returns {Promise<string>}
+ */
+export async function getTranscriptFilename(meeting) {
+    const { obsidianFileNameTemplate } = await chrome.storage.sync.get(["obsidianFileNameTemplate"])
+    return buildFilename(resolveFilenameTemplate(/** @type {string | undefined} */ (obsidianFileNameTemplate)), meeting, {
+        aiTitle: cleanFileTitle(meeting.llmSummaryTitle),
+    })
+}
 
 /**
  * Saves to the folder picked in Settings, or to Downloads/Tape when none is picked or it
@@ -12,10 +23,7 @@ import { writeToSaveFolder } from './save-folder.js'
  * @returns {Promise<string>}
  */
 async function saveTranscriptFile(meeting, content) {
-    const { obsidianFileNameTemplate } = await chrome.storage.sync.get(["obsidianFileNameTemplate"])
-    const filename = buildFilename(resolveFilenameTemplate(/** @type {string | undefined} */ (obsidianFileNameTemplate)), meeting, {
-        aiTitle: cleanFileTitle(meeting.llmSummaryTitle),
-    })
+    const filename = await getTranscriptFilename(meeting)
 
     const outcome = await writeToSaveFolder(filename, content)
     if (outcome === "saved") {
@@ -48,11 +56,7 @@ export function downloadTranscript(index, isWebhookEnabled) {
                 const meeting = resultLocal.meetings[index]
 
                 // Format transcript and chatMessages content
-                let content = getTranscriptString(meeting.transcript)
-                if (meeting.chatMessages && meeting.chatMessages.length > 0) {
-                    content += `\n\n---------------\nCHAT MESSAGES\n---------------\n\n`
-                    content += getChatMessagesString(meeting.chatMessages)
-                }
+                const content = getTranscriptString(meeting.transcript) + getChatSection(meeting.chatMessages)
 
                 saveTranscriptFile(meeting, content).then(resolve, (err) => {
                     console.error(err)
